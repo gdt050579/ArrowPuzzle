@@ -1,0 +1,7 @@
+[package]
+name = "ArrowPuzzle"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+appcui = "0.5"
