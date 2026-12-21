@@ -5,3 +5,4 @@ edition = "2024"
 
 [dependencies]
 appcui = "0.5"
+rand = "0.10"

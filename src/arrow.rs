@@ -1,56 +1,85 @@
 use appcui::prelude::*;
 
-
-
 pub struct Arrow {
     pub pos: Point,
-    pub parts: Vec<Direction>,
+    pub parts: Vec<ArrowPart>,
+    pub start: usize,
 }
 
 impl Arrow {
-    pub fn from_string_repr(point: Point, repr: &str) -> Self {
-        let mut parts = Vec::new();
-        for c in repr.chars() {
-            match c {
-                'U' | 'u' => parts.push(Direction::Up),
-                'D' | 'd' => parts.push(Direction::Down),
-                'L' | 'l' => parts.push(Direction::Left),
-                'R' | 'r' => parts.push(Direction::Right),
-                _ => panic!("Invalid direction: {}", c),
-            }
+    pub fn new(point: Point) -> Self {
+        Self {
+            pos: point,
+            parts: Vec::new(),
+            start: 0,
         }
-        Self { pos: point, parts }
+    }
+    #[inline(always)]
+    pub fn head(&self) -> Option<&ArrowPart> {
+        self.parts.last()
+    }
+    pub fn reset(&mut self, point: Point) {
+        self.pos = point;
+        self.parts.clear();
+        self.start = 0;
+    }
+    pub fn parts_count(&self) -> usize {
+        self.parts.len().saturating_sub(self.start)
+    }
+    pub fn add_part(&mut self, dr: Direction) {
+        self.parts.push(ArrowPart::new(dr));
+        self.update_parts();
     }
     pub fn move_next(&mut self) {
-        if let Some(first) = self.parts.first() {
-            self.pos = first.next_pos(self.pos);
-        }
         if let Some(last) = self.parts.last() {
             self.parts.push(*last);
-            self.parts.remove(0);
+            self.start += 1;
+            self.update_parts();
         }
     }
     pub fn paint(&self, surface: &mut Surface, attr: CharAttribute) {
         if self.parts.is_empty() {
             return;
         }
-
-        let mut pos = self.pos;
-        for (i, dir) in self.parts.iter().enumerate() {
-            let glyph = if i + 1 == self.parts.len() {
-                dir.triangle()
-            } else if i == 0 {
-                dir.line()
+        for (i, part) in self.parts.iter().enumerate() {
+            let a = if i < self.start {
+                charattr!("gray, black")
             } else {
-                Direction::line_between(self.parts[i - 1].opposite(), *dir)
+                attr
             };
-            surface.write_char(pos.x, pos.y, Character::with_attributes(glyph, attr));
-            pos = dir.next_pos(pos);
+            surface.write_char(part.x as i32, part.y as i32, Character::with_attributes(part.glyph, a));
+        }
+    }
+    fn update_parts(&mut self) {
+        if self.parts.is_empty() {
+            return;
+        }
+        let mut prev_part = self.parts[0];
+        let len = self.parts.len();
+        for i in 0..len {
+            let mut part = self.parts[i];
+            if i == 0 {
+                part.x = self.pos.x as i16;
+                part.y = self.pos.y as i16;
+            } else {
+                let pos = prev_part.next_pos();
+                part.x = pos.x as i16;
+                part.y = pos.y as i16;
+            }
+            part.glyph = if i + 1 == len {
+                part.dir.triangle()
+            } else if i == 0 {
+                part.dir.line()
+            } else {
+                Direction::line_between(part.dir, prev_part.dir.opposite())
+            };
+            self.parts[i] = part;
+            prev_part = part;
         }
     }
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Eq, PartialEq)]
 pub enum Direction {
     Up,
     Down,
@@ -58,17 +87,9 @@ pub enum Direction {
     Right,
 }
 
-
 impl Direction {
-    fn next_pos(&self, pos: Point) -> Point {
-        match self {
-            Direction::Up => Point::new(pos.x, pos.y - 1),
-            Direction::Down => Point::new(pos.x, pos.y + 1),
-            Direction::Left => Point::new(pos.x - 1, pos.y),
-            Direction::Right => Point::new(pos.x + 1, pos.y),
-        }
-    }
-    fn opposite(self) -> Self {
+
+    pub fn opposite(self) -> Self {
         match self {
             Direction::Up => Direction::Down,
             Direction::Down => Direction::Up,
@@ -86,10 +107,10 @@ impl Direction {
 
     fn triangle(self) -> SpecialChar {
         match self {
-            Direction::Up => SpecialChar::ArrowUp,
-            Direction::Down => SpecialChar::ArrowDown,
-            Direction::Left => SpecialChar::ArrowLeft,
-            Direction::Right => SpecialChar::ArrowRight,
+            Direction::Up => SpecialChar::TriangleUp,
+            Direction::Down => SpecialChar::TriangleDown,
+            Direction::Left => SpecialChar::TriangleLeft,
+            Direction::Right => SpecialChar::TriangleRight,
         }
     }
     fn line_between(from: Direction, to: Direction) -> SpecialChar {
@@ -123,3 +144,32 @@ impl Direction {
 }
 
 
+#[derive(Clone, Copy)]
+pub struct ArrowPart {
+    dir: Direction,
+    x: i16,
+    y: i16,
+    glyph: SpecialChar,
+}
+
+impl ArrowPart {
+    pub fn new(dir: Direction) -> Self {
+        Self {
+            dir,
+            x: 0,
+            y: 0,
+            glyph: SpecialChar::Block0,
+        }
+    }
+    pub fn point(&self) -> Point {
+        Point::new(self.x as i32, self.y as i32)
+    }
+    fn next_pos(&self) -> Point {
+        match self.dir {
+            Direction::Up => Point::new(self.x as i32, self.y as i32 - 1),
+            Direction::Down => Point::new(self.x as i32, self.y as i32 + 1),
+            Direction::Left => Point::new(self.x as i32 - 1, self.y as i32),
+            Direction::Right => Point::new(self.x as i32 + 1, self.y as i32),
+        }
+    }
+}
