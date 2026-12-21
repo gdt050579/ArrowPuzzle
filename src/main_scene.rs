@@ -39,6 +39,8 @@ impl Scene<GameData, Screens> for MainScene {
     fn on_enter(&mut self, _ctx: &mut Context<GameData, Screens>) {}
 
     fn on_update(&mut self, ctx: &mut Context<GameData, Screens>, _ticks: u64) {
+        self.levels.update();
+        self.exit.update();
         if self.arr.parts_count() < self.arr_len as usize {
             if self.cnt == 0 {
                 let new_dir = match Self::rnd(0, 3) {
