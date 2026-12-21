@@ -82,9 +82,13 @@ impl Scene<GameData, Screens> for MainScene {
 
     fn on_key_pressed(&mut self, _ctx: &mut Context<GameData, Screens>, _key: Key, _ch: char) {}
 
-    fn on_mouse_event(&mut self, _ctx: &mut Context<GameData, Screens>, ev: &MouseEvent) {
-        self.levels.process(*ev);
-        self.exit.process(*ev);
+    fn on_mouse_event(&mut self, ctx: &mut Context<GameData, Screens>, ev: &MouseEvent) {
+        if self.levels.process(*ev).clicked() {
+            // goto levels scene
+        }
+        if self.exit.process(*ev).clicked() {
+            ctx.close();
+        }
     }
 
     fn on_resize(&mut self, _ctx: &mut Context<GameData, Screens>, size: Size) {
