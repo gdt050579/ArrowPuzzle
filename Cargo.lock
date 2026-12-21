@@ -8,6 +8,7 @@ version = "0.1.0"
 dependencies = [
  "appcui",
  "rand",
+ "tcif",
 ]
 
 [[package]]
@@ -27,9 +28,9 @@ dependencies = [
 
 [[package]]
 name = "appcui"
-version = "0.5.15"
+version = "0.5.16"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "cb117504cb6251640ab09f641fc569801ee4914d4fb169fa3e802d6516d36b9f"
+checksum = "c0713390531ba11cbf1faa68a31563ec0778379b8fce6ca6237b03ec36f917f5"
 dependencies = [
  "EnumBitFlags",
  "appcui_proc_macro",
@@ -41,6 +42,7 @@ dependencies = [
  "js-sys",
  "libc",
  "rayon",
+ "tcif",
  "wasm-bindgen",
  "wasm-bindgen-futures",
  "wasm-bindgen-rayon",
@@ -50,9 +52,9 @@ dependencies = [
 
 [[package]]
 name = "appcui_proc_macro"
-version = "0.3.15"
+version = "0.3.16"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "bc1b5681f536ec393ea241ba87ab2830cc0a2b8476aa0e9df5fe9b2a65d273a9"
+checksum = "02c6def19e911f2c8c21a852f518ced443e10a0656b3b10fdfab9c8012443d17"
 
 [[package]]
 name = "autocfg"
@@ -798,6 +800,15 @@ dependencies = [
  "proc-macro2",
  "quote",
  "unicode-ident",
+]
+
+[[package]]
+name = "tcif"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6e268b1ac12d83d1c44e637ec3893b8245575f61dedca018736941b60d127792"
+dependencies = [
+ "EnumBitFlags",
 ]
 
 [[package]]

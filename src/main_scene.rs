@@ -2,6 +2,7 @@ use crate::common::*;
 use crate::{Arrow, Direction, MenuButton};
 use appcui::prelude::*;
 use rand::random;
+use tcif;
 
 pub struct MainScene {
     arr: Arrow,
@@ -10,6 +11,7 @@ pub struct MainScene {
     arr_dir: Direction,
     levels: MenuButton,
     exit: MenuButton,
+    title: Sprite,
 }
 
 impl MainScene {
@@ -21,6 +23,7 @@ impl MainScene {
             arr_dir: Direction::Right,
             levels: MenuButton::new("Start Game", 10, 10),
             exit: MenuButton::new("Exit", 10, 12),
+            title: Sprite::from_tcif(include_bytes!("assets/title.tcif")).unwrap(),
         }
     }
     fn rnd(min: u32, max: u32) -> u32 {
@@ -32,11 +35,10 @@ impl Scene<GameData, Screens> for MainScene {
     fn on_paint(&self, ctx: &Ctx, surface: &mut Surface) {
         surface.clear(char!("' ', gray, black"));
         self.arr.paint(surface, charattr!("w,black"));
+        surface.draw_sprite((ctx.scene_size().width as i32 - self.title.size().width as i32)/2, 2, &self.title);
         self.levels.paint(surface);
         self.exit.paint(surface);
     }
-
-    fn on_enter(&mut self, _ctx: &mut Context<GameData, Screens>) {}
 
     fn on_update(&mut self, ctx: &mut Context<GameData, Screens>, _ticks: u64) {
         self.levels.update();
