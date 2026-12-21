@@ -1,13 +1,15 @@
-use crate::{Arrow, Direction};
 use crate::common::*;
-use rand::random;
+use crate::{Arrow, Direction, MenuButton};
 use appcui::prelude::*;
+use rand::random;
 
 pub struct MainScene {
     arr: Arrow,
     arr_len: u32,
     cnt: u32,
     arr_dir: Direction,
+    levels: MenuButton,
+    exit: MenuButton,
 }
 
 impl MainScene {
@@ -17,6 +19,8 @@ impl MainScene {
             arr_len: Self::rnd(10, 40),
             cnt: 0,
             arr_dir: Direction::Right,
+            levels: MenuButton::new("Start Game", 10, 10),
+            exit: MenuButton::new("Exit", 10, 12),
         }
     }
     fn rnd(min: u32, max: u32) -> u32 {
@@ -28,6 +32,8 @@ impl Scene<GameData, Screens> for MainScene {
     fn on_paint(&self, ctx: &Ctx, surface: &mut Surface) {
         surface.clear(char!("' ', gray, black"));
         self.arr.paint(surface, charattr!("w,black"));
+        self.levels.paint(surface);
+        self.exit.paint(surface);
     }
 
     fn on_enter(&mut self, _ctx: &mut Context<GameData, Screens>) {}
@@ -54,7 +60,7 @@ impl Scene<GameData, Screens> for MainScene {
             if let Some(head) = self.arr.head() {
                 let p = head.point();
                 let size = ctx.scene_size();
-                if p.x<0 || p.y<0 || p.x>=size.width as i32 || p.y>=size.height as i32 {
+                if p.x < 0 || p.y < 0 || p.x >= size.width as i32 || p.y >= size.height as i32 {
                     let new_x = Self::rnd(0, size.width as u32 - 1);
                     let new_y = Self::rnd(0, size.height as u32 - 1);
                     let arr_dir = match Self::rnd(0, 3) {
@@ -74,7 +80,15 @@ impl Scene<GameData, Screens> for MainScene {
 
     fn on_key_pressed(&mut self, _ctx: &mut Context<GameData, Screens>, _key: Key, _ch: char) {}
 
-    fn on_mouse_event(&mut self, _ctx: &mut Context<GameData, Screens>, _ev: &MouseEvent) {}
+    fn on_mouse_event(&mut self, _ctx: &mut Context<GameData, Screens>, ev: &MouseEvent) {
+        self.levels.process(*ev);
+        self.exit.process(*ev);
+    }
 
-    fn on_resize(&mut self, _ctx: &mut Context<GameData, Screens>, _size: Size) {}
+    fn on_resize(&mut self, _ctx: &mut Context<GameData, Screens>, size: Size) {
+        let x = size.width as i32 / 2;
+        let y = size.height as i32 - 2;
+        self.levels.move_position_to(x, y - 2);
+        self.exit.move_position_to(x, y);
+    }
 }
