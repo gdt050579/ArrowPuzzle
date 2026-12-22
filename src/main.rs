@@ -2,14 +2,13 @@ mod common;
 mod menu_button;
 mod main_scene;
 mod arrow;
+mod backgound_arrow_anim;
 
 use appcui::prelude::*;
 use common::*;
 use main_scene::MainScene;
-use arrow::Arrow;
-use arrow::Direction;
 use menu_button::MenuButton;        
-
+use backgound_arrow_anim::BackgoundArrowAnim;
 
 fn main() -> Result<(), appcui::system::Error> {
     App::scene_app(GameData::new())
