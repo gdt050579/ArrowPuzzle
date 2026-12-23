@@ -2,6 +2,7 @@ mod common;
 mod menu_button;
 mod main_scene;
 mod game_scene;
+mod hit_matrix;
 mod arrow;
 mod backgound_arrow_anim;
 
@@ -11,6 +12,7 @@ use main_scene::MainScene;
 use menu_button::MenuButton;        
 use backgound_arrow_anim::BackgoundArrowAnim;
 use game_scene::GameScene;
+use hit_matrix::HitMatrix;
 
 fn main() -> Result<(), appcui::system::Error> {
     App::scene_app(GameData::new())
