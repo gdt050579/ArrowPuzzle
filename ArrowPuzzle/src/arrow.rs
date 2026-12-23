@@ -53,6 +53,16 @@ impl Arrow {
             self.update_parts();
         }
     }
+    pub fn move_back(&mut self) -> bool {
+        if self.start > 0 {
+            self.start -= 1;
+            self.parts.pop();
+            self.update_parts();
+            true
+        } else {
+            false
+        }
+    }
     pub fn paint(&self, surface: &mut Surface, attr: CharAttribute, origin: Point) {
         if self.parts.is_empty() {
             return;
