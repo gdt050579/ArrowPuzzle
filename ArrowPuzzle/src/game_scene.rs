@@ -8,6 +8,7 @@ pub struct GameScene {
     arrows: Vec<Option<Arrow>>,
     hit_matrix: HitMatrix,
     origin_point: Point,
+    selected_arrow: Option<usize>,
 }
 impl GameScene {
     pub fn new() -> Self {
@@ -16,7 +17,17 @@ impl GameScene {
             arrows: Vec::with_capacity(16),
             hit_matrix: HitMatrix::new(),
             origin_point: Point::ORIGIN,
+            selected_arrow: None,
         }
+    }
+    fn update_selected_arrow(&mut self, x: i32, y: i32) {
+        let x = x - self.origin_point.x;
+        let y = y - self.origin_point.y;
+        if x < 0 || y < 0 {
+            self.selected_arrow = None;
+        } else {
+            self.selected_arrow = self.hit_matrix.get(x as u32, y as u32);
+        }        
     }
 }
 impl Scene<GameData, Screens> for GameScene {
@@ -24,9 +35,15 @@ impl Scene<GameData, Screens> for GameScene {
         surface.clear(char!("' ',w,black"));
 
         // paint the arrows
-        for arrow in &self.arrows {
+        let hovered = self.selected_arrow.unwrap_or(usize::MAX);
+        for (index,arrow) in self.arrows.iter().enumerate() {
+            let attr = if index == hovered {
+                charattr!("aqua,black")
+            } else {
+                charattr!("w,black")
+            };
             if let Some(arrow) = arrow {
-                arrow.paint(surface, charattr!("w,black"), self.origin_point);
+                arrow.paint(surface, attr, self.origin_point);
             }
         }
     }
@@ -55,6 +72,7 @@ impl Scene<GameData, Screens> for GameScene {
             ((ctx.scene_size().width as i32) - (self.level_size.width as i32)) / 2,
             ((ctx.scene_size().height as i32) - (self.level_size.height as i32)) / 2,
         );
+        self.selected_arrow = None;
     }
 
     fn on_exit(&mut self, _ctx: &mut Ctx) {}
@@ -65,7 +83,16 @@ impl Scene<GameData, Screens> for GameScene {
 
     fn on_key_pressed(&mut self, _ctx: &mut Ctx, _key: Key, _ch: char) {}
 
-    fn on_mouse_event(&mut self, _ctx: &mut Ctx, _ev: &MouseEvent) {}
+    fn on_mouse_event(&mut self, _ctx: &mut Ctx, ev: &MouseEvent) {
+        match ev {
+            MouseEvent::Enter |
+            MouseEvent::Leave => self.selected_arrow = None,
+            MouseEvent::Over(point) => self.update_selected_arrow(point.x, point.y),
+            MouseEvent::Pressed(med) => self.update_selected_arrow(med.x, med.y),
+            _ => {}
+        }
+
+    }
 
     fn on_resize(&mut self, _ctx: &mut Ctx, _size: Size) {}
 }

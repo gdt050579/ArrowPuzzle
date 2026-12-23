@@ -17,7 +17,7 @@ impl HitMatrix {
         self.sz = sz;
         
     }
-    pub fn get(&self, x: u32, y: u32) -> Option<u32> {
+    pub fn get(&self, x: u32, y: u32) -> Option<usize> {
         if x >= self.sz.width || y >= self.sz.height {
             return None;
         }
@@ -25,7 +25,7 @@ impl HitMatrix {
         if self.data[idx] == Self::EMPTY {
             return None;
         }
-        Some(self.data[idx])
+        Some(self.data[idx] as usize)
     }
     pub fn set(&mut self, x: u32, y: u32, value: u32) {
         if x >= self.sz.width || y >= self.sz.height {
