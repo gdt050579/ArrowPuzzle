@@ -1,6 +1,6 @@
+use crate::arrow::{Arrow, Direction};
 use appcui::graphics::{CharAttribute, Color, Point, Size, Surface};
 use rand::random;
-use crate::arrow::{Arrow, Direction};
 
 pub struct BackgoundArrowAnim {
     pub arrow: Arrow,
@@ -65,13 +65,18 @@ impl BackgoundArrowAnim {
                     self.reset();
                 }
             }
-        }        
+        }
     }
     pub fn set_scene_size(&mut self, size: Size) {
         self.scene_size = size;
         self.reset();
     }
     pub fn paint(&self, surface: &mut Surface) {
-        self.arrow.paint(surface, CharAttribute::with_color(Color::Aqua, Color::Black), Point::ORIGIN);
+        self.arrow.paint(
+            surface,
+            CharAttribute::with_color(Color::Aqua, Color::Black),
+            CharAttribute::with_color(Color::Gray, Color::Black),
+            Point::ORIGIN,
+        );
     }
 }

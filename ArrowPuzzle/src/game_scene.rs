@@ -6,11 +6,8 @@ use level_data::ExportLevel;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum State {
-    /// The player chooses an arrow; `selected_arrow` is the one under the mouse.
     Hit,
-    /// `selected_arrow` moves forward until it leaves the level or hits something.
     Move,
-    /// `selected_arrow` hit something and moves back to where it started.
     Error,
 }
 
@@ -100,7 +97,7 @@ impl Scene<GameData, Screens> for GameScene {
             if let Some(arrow) = arrow
                 && index != selected
             {
-                arrow.paint(surface, attr, self.origin_point);
+                arrow.paint(surface, attr, charattr!("black,black"), self.origin_point);
             }
         }
         // the selected arrow is painted last, so that it is on top of the others when it moves
@@ -109,7 +106,7 @@ impl Scene<GameData, Screens> for GameScene {
                 State::Hit | State::Move => charattr!("aqua,black"),
                 State::Error => charattr!("red,black"),
             };
-            arrow.paint(surface, attr, self.origin_point);
+            arrow.paint(surface, attr, charattr!("black,black"), self.origin_point);
         }
     }
 
@@ -144,10 +141,16 @@ impl Scene<GameData, Screens> for GameScene {
 
     fn on_close(&mut self, _ctx: &mut Ctx) {}
 
-    fn on_update(&mut self, _ctx: &mut Ctx, _ticks: u64) {
+    fn on_update(&mut self, ctx: &mut Ctx, _ticks: u64) {
         match self.state {
             State::Hit => {}
-            State::Move => self.update_move(),
+            State::Move => {
+                self.update_move();
+                // only a move can remove the last arrow
+                if self.arrows.iter().all(|arrow| arrow.is_none()) {
+                    ctx.goto_scene(Screens::Victory);
+                }
+            }
             State::Error => self.update_error(),
         }
     }

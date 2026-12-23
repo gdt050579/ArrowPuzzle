@@ -12,6 +12,7 @@ impl GameData {
 pub enum Screens {
     Main,
     Game,
+    Victory,
 }
 
 pub type Ctx = Context<GameData, Screens>;

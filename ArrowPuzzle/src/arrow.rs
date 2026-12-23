@@ -63,13 +63,13 @@ impl Arrow {
             false
         }
     }
-    pub fn paint(&self, surface: &mut Surface, attr: CharAttribute, origin: Point) {
+    pub fn paint(&self, surface: &mut Surface, attr: CharAttribute, attr_trail: CharAttribute, origin: Point) {
         if self.parts.is_empty() {
             return;
         }
         for (i, part) in self.parts.iter().enumerate() {
             let a = if i < self.start {
-                charattr!("gray, black")
+                attr_trail
             } else {
                 attr
             };
