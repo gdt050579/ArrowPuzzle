@@ -33,7 +33,7 @@ impl Scene<GameData, Screens> for MainScene {
     fn on_paint(&self, ctx: &Ctx, surface: &mut Surface) {
         surface.clear(char!("' ', gray, black"));
         for anim in self.arr.iter() {
-            anim.paint(surface);
+            anim.paint(surface, Color::Aqua);
         }
         surface.draw_sprite((ctx.scene_size().width as i32 - self.title.size().width as i32)/2, 2, &self.title);
         self.levels.paint(surface);

@@ -71,10 +71,10 @@ impl BackgoundArrowAnim {
         self.scene_size = size;
         self.reset();
     }
-    pub fn paint(&self, surface: &mut Surface) {
+    pub fn paint(&self, surface: &mut Surface, arr_color: Color) {
         self.arrow.paint(
             surface,
-            CharAttribute::with_color(Color::Aqua, Color::Black),
+            CharAttribute::with_color(arr_color, Color::Black),
             CharAttribute::with_color(Color::Gray, Color::Black),
             Point::ORIGIN,
         );
