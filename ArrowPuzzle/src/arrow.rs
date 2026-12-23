@@ -87,11 +87,11 @@ impl Arrow {
                 part.y = pos.y as i16;
             }
             part.glyph = if i + 1 == len {
-                part.dir.triangle()
+                part.dir.triangle().into()
             } else if i == 0 {
-                part.dir.line()
+                part.dir.tail()
             } else {
-                Direction::line_between(part.dir, prev_part.dir.opposite())
+                Direction::line_between(part.dir, prev_part.dir.opposite()).into()
             };
             self.parts[i] = part;
             prev_part = part;
@@ -127,10 +127,14 @@ impl Direction {
         }
     }
 
-    fn line(self) -> SpecialChar {
+    /// Half of a line, from the middle of the cell towards the next one. With a full line, two
+    /// arrows whose tails are next to each other would look like a single one.
+    fn tail(self) -> char {
         match self {
-            Direction::Left | Direction::Right => SpecialChar::BoxHorizontalSingleLine,
-            Direction::Up | Direction::Down => SpecialChar::BoxVerticalSingleLine,
+            Direction::Up => '╵',
+            Direction::Down => '╷',
+            Direction::Left => '╴',
+            Direction::Right => '╶',
         }
     }
 
@@ -177,7 +181,7 @@ pub struct ArrowPart {
     dir: Direction,
     x: i16,
     y: i16,
-    glyph: SpecialChar,
+    glyph: char,
 }
 
 impl ArrowPart {
@@ -186,7 +190,7 @@ impl ArrowPart {
             dir,
             x: 0,
             y: 0,
-            glyph: SpecialChar::Block0,
+            glyph: ' ',
         }
     }
     pub fn point(&self) -> Point {
