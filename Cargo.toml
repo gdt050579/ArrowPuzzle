@@ -1,9 +1,11 @@
-[package]
-name = "ArrowPuzzle"
-version = "0.1.0"
-edition = "2024"
+[workspace]
+resolver = "2"
 
-[dependencies]
-appcui = {version = "0.5", features = ["TCIF"] }
-rand = "0.10"
-tcif = "0.1"
+members = [
+  "ArrowPuzzle",
+  "LevelEditor",
+]
+
+[workspace.lints.clippy]
+module_inception = "allow"
+new_without_default = "allow"

@@ -57,6 +57,13 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "02c6def19e911f2c8c21a852f518ced443e10a0656b3b10fdfab9c8012443d17"
 
 [[package]]
+name = "arrow_levels_editor"
+version = "0.1.0"
+dependencies = [
+ "appcui",
+]
+
+[[package]]
 name = "autocfg"
 version = "1.5.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
