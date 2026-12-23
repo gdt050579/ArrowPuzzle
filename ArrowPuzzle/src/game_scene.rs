@@ -168,7 +168,7 @@ impl Scene<GameData, Screens> for GameScene {
 
     fn on_enter(&mut self, ctx: &mut Ctx) {
         // this is where the scene will be initialized - in this case with a level
-        let level_base_64 = "QVIKChMAHDCCwSUiTAATaAHVAjKEYhlAGPglACgBA8GoKDByQPCA";
+        let level_base_64 = ctx.data().levels[ctx.data().current_level];
         let level = ExportLevel::from_base64(level_base_64).unwrap();
         // A character is about twice as tall as it is wide, so the level is made twice as wide:
         // the x positions, the steps to the left or right, and the hit matrix.
@@ -207,6 +207,7 @@ impl Scene<GameData, Screens> for GameScene {
                 self.update_move();
                 // only a move can remove the last arrow
                 if self.arrows.iter().all(|arrow| arrow.is_none()) {
+                    ctx.data_mut().current_level += 1;
                     ctx.goto_scene(Screens::Victory);
                 }
             }
