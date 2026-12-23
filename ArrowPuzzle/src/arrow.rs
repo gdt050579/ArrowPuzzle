@@ -21,7 +21,11 @@ impl Arrow {
         // A part is a cell and the direction in which the arrow leaves it. There is one more cell
         // than steps: the head, which points in the direction of the last step.
         let last = directions.chars().last();
-        for dir in directions.chars().chain(last).filter_map(Direction::from_letter) {
+        for dir in directions
+            .chars()
+            .chain(last)
+            .filter_map(Direction::from_letter)
+        {
             arrow.add_part(dir);
         }
         arrow
@@ -49,7 +53,7 @@ impl Arrow {
             self.update_parts();
         }
     }
-    pub fn paint(&self, surface: &mut Surface, attr: CharAttribute) {
+    pub fn paint(&self, surface: &mut Surface, attr: CharAttribute, origin: Point) {
         if self.parts.is_empty() {
             return;
         }
@@ -59,7 +63,11 @@ impl Arrow {
             } else {
                 attr
             };
-            surface.write_char(part.x as i32, part.y as i32, Character::with_attributes(part.glyph, a));
+            surface.write_char(
+                part.x as i32 + origin.x as i32,
+                part.y as i32 + origin.y as i32,
+                Character::with_attributes(part.glyph, a),
+            );
         }
     }
     fn update_parts(&mut self) {
@@ -163,7 +171,6 @@ impl Direction {
         }
     }
 }
-
 
 #[derive(Clone, Copy)]
 pub struct ArrowPart {

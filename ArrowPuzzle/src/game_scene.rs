@@ -1,12 +1,13 @@
-use crate::common::*;
-use crate::arrow::Arrow;
 use crate::HitMatrix;
+use crate::arrow::Arrow;
+use crate::common::*;
 use appcui::prelude::*;
 use level_data::ExportLevel;
 pub struct GameScene {
     level_size: Size,
     arrows: Vec<Option<Arrow>>,
     hit_matrix: HitMatrix,
+    origin_point: Point,
 }
 impl GameScene {
     pub fn new() -> Self {
@@ -14,15 +15,23 @@ impl GameScene {
             level_size: Size::ZERO,
             arrows: Vec::with_capacity(16),
             hit_matrix: HitMatrix::new(),
+            origin_point: Point::ORIGIN,
         }
     }
 }
 impl Scene<GameData, Screens> for GameScene {
-    fn on_paint(&self, ctx: &Context<GameData, Screens>, surface: &mut Surface) {
-        todo!()
+    fn on_paint(&self, ctx: &Ctx, surface: &mut Surface) {
+        surface.clear(char!("' ',w,black"));
+
+        // paint the arrows
+        for arrow in &self.arrows {
+            if let Some(arrow) = arrow {
+                arrow.paint(surface, charattr!("w,black"), self.origin_point);
+            }
+        }
     }
 
-    fn on_enter(&mut self, _ctx: &mut Context<GameData, Screens>) {
+    fn on_enter(&mut self, ctx: &mut Ctx) {
         // this is where the scene will be initialized - in this case with a level
         let level_base_64 = "QVIKChMAHDCCwSUiTAATaAHVAjKEYhlAGPglACgBA8GoKDByQPCA";
         let level = ExportLevel::from_base64(level_base_64).unwrap();
@@ -34,21 +43,26 @@ impl Scene<GameData, Screens> for GameScene {
             // every cell of the arrow leads to its index in self.arrows
             for part in &arrow.parts {
                 let cell = part.point();
-                self.hit_matrix.set(cell.x as u32, cell.y as u32, index as u32);
+                self.hit_matrix
+                    .set(cell.x as u32, cell.y as u32, index as u32);
             }
             self.arrows.push(Some(arrow));
         }
+        self.origin_point = Point::new(
+            ((ctx.scene_size().width as i32) - (self.level_size.width as i32)) / 2,
+            ((ctx.scene_size().height as i32) - (self.level_size.height as i32)) / 2,
+        );
     }
 
-    fn on_exit(&mut self, _ctx: &mut Context<GameData, Screens>) {}
+    fn on_exit(&mut self, _ctx: &mut Ctx) {}
 
-    fn on_close(&mut self, _ctx: &mut Context<GameData, Screens>) {}
+    fn on_close(&mut self, _ctx: &mut Ctx) {}
 
-    fn on_update(&mut self, _ctx: &mut Context<GameData, Screens>, _ticks: u64) {}
+    fn on_update(&mut self, _ctx: &mut Ctx, _ticks: u64) {}
 
-    fn on_key_pressed(&mut self, _ctx: &mut Context<GameData, Screens>, _key: Key, _ch: char) {}
+    fn on_key_pressed(&mut self, _ctx: &mut Ctx, _key: Key, _ch: char) {}
 
-    fn on_mouse_event(&mut self, _ctx: &mut Context<GameData, Screens>, _ev: &MouseEvent) {}
+    fn on_mouse_event(&mut self, _ctx: &mut Ctx, _ev: &MouseEvent) {}
 
-    fn on_resize(&mut self, _ctx: &mut Context<GameData, Screens>, _size: Size) {}
+    fn on_resize(&mut self, _ctx: &mut Ctx, _size: Size) {}
 }
