@@ -44,13 +44,15 @@ impl Scene<GameData, Screens> for MainScene {
             ctx.close();
         }
         if key.code == KeyCode::Enter {
-            // goto levels scene
+            // goto game scene
+            ctx.goto_scene(Screens::Game);
         }
     }
 
     fn on_mouse_event(&mut self, ctx: &mut Ctx, ev: &MouseEvent) {
         if self.levels.process(*ev).clicked() {
-            // goto levels scene
+            // goto game scene
+            ctx.goto_scene(Screens::Game);
         }
         if self.exit.process(*ev).clicked() {
             ctx.close();

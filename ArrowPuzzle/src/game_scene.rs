@@ -20,7 +20,7 @@ impl GameScene {
     }
 }
 impl Scene<GameData, Screens> for GameScene {
-    fn on_paint(&self, ctx: &Ctx, surface: &mut Surface) {
+    fn on_paint(&self, _: &Ctx, surface: &mut Surface) {
         surface.clear(char!("' ',w,black"));
 
         // paint the arrows
