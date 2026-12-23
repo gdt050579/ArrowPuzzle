@@ -18,6 +18,15 @@ impl MainScene {
             title: Sprite::from_tcif(include_bytes!("assets/title.tcif")).unwrap(),
         }
     }
+    fn update_layout(&mut self, size: Size) {
+        let x = size.width as i32 / 2;
+        let y = size.height as i32 - 2;
+        self.levels.move_position_to(x, y - 2);
+        self.exit.move_position_to(x, y);
+        for anim in self.arr.iter_mut() {
+            anim.set_scene_size(size);
+        }
+    }
 }
 
 impl Scene<GameData, Screens> for MainScene {
@@ -59,14 +68,13 @@ impl Scene<GameData, Screens> for MainScene {
         }
     }
 
+    // on_resize is called only for the current scene, so the size may have changed in another one
+    fn on_enter(&mut self, ctx: &mut Ctx) {
+        self.update_layout(ctx.scene_size());
+    }
+
     fn on_resize(&mut self, _ctx: &mut Ctx, size: Size) {
-        let x = size.width as i32 / 2;
-        let y = size.height as i32 - 2;
-        self.levels.move_position_to(x, y - 2);
-        self.exit.move_position_to(x, y);
-        for anim in self.arr.iter_mut() {
-            anim.set_scene_size(size);
-        }
+        self.update_layout(size);
     }
     fn on_init(&mut self, ctx: &mut Ctx) {
         for _ in 0..7 {
