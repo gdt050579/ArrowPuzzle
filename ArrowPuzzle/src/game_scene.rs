@@ -29,10 +29,15 @@ impl Scene<GameData, Screens> for GameScene {
         self.level_size = Size::new(level.size.0, level.size.1);
         self.arrows.clear();
         self.hit_matrix.reset(self.level_size);
-        for (x, y, directions) in &level.arrows {
-            self.arrows.push(Some(Arrow::from_directions(Point::new(*x as i32, *y as i32), directions)));
+        for (index, (x, y, directions)) in level.arrows.iter().enumerate() {
+            let arrow = Arrow::from_directions(Point::new(*x as i32, *y as i32), directions);
+            // every cell of the arrow leads to its index in self.arrows
+            for part in &arrow.parts {
+                let cell = part.point();
+                self.hit_matrix.set(cell.x as u32, cell.y as u32, index as u32);
+            }
+            self.arrows.push(Some(arrow));
         }
-        // todo --> now for every arrow part - populate the hit matrix with the arrows index in the self.arrows
     }
 
     fn on_exit(&mut self, _ctx: &mut Context<GameData, Screens>) {}
