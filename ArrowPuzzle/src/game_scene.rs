@@ -35,11 +35,14 @@ impl Scene<GameData, Screens> for GameScene {
         // this is where the scene will be initialized - in this case with a level
         let level_base_64 = "QVIKChMAHDCCwSUiTAATaAHVAjKEYhlAGPglACgBA8GoKDByQPCA";
         let level = ExportLevel::from_base64(level_base_64).unwrap();
-        self.level_size = Size::new(level.size.0, level.size.1);
+        // A character is about twice as tall as it is wide, so the level is made twice as wide:
+        // the x positions, the steps to the left or right, and the hit matrix.
+        self.level_size = Size::new(level.size.0 * 2, level.size.1);
         self.arrows.clear();
         self.hit_matrix.reset(self.level_size);
         for (index, (x, y, directions)) in level.arrows.iter().enumerate() {
-            let arrow = Arrow::from_directions(Point::new(*x as i32, *y as i32), directions);
+            let directions = directions.replace('l', "ll").replace('r', "rr");
+            let arrow = Arrow::from_directions(Point::new(*x as i32 * 2, *y as i32), &directions);
             // every cell of the arrow leads to its index in self.arrows
             for part in &arrow.parts {
                 let cell = part.point();
