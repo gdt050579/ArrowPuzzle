@@ -6,3 +6,5 @@ description = "editor"
 
 [dependencies]
 appcui = "0.5.16"
+
+[lints] 

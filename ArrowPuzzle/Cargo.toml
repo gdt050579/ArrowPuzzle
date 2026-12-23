@@ -7,3 +7,5 @@ edition = "2024"
 appcui = {version = "0.5", features = ["TCIF"] }
 rand = "0.10"
 tcif = "0.1"
+
+[lints] 
