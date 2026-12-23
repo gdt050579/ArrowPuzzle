@@ -4,6 +4,9 @@ use crate::common::*;
 use appcui::prelude::*;
 use level_data::ExportLevel;
 
+/// How many hearts the player has when a level starts.
+const MAX_HEARTS: u32 = 3;
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum State {
     Hit,
@@ -18,6 +21,7 @@ pub struct GameScene {
     hit_matrix: HitMatrix,
     origin_point: Point,
     selected_arrow: Option<usize>,
+    hearts: u32,
 }
 impl GameScene {
     pub fn new() -> Self {
@@ -28,6 +32,7 @@ impl GameScene {
             hit_matrix: HitMatrix::new(),
             origin_point: Point::ORIGIN,
             selected_arrow: None,
+            hearts: MAX_HEARTS,
         }
     }
     fn update_selected_arrow(&mut self, x: i32, y: i32) {
@@ -55,6 +60,7 @@ impl GameScene {
             let p = head.point();
             if self.hit_matrix.contains(p.x, p.y) && !self.hit_matrix.is_empty(p.x as u32, p.y as u32) {
                 self.state = State::Error;
+                self.hearts = self.hearts.saturating_sub(1);
                 return;
             }
         }
@@ -82,9 +88,22 @@ impl GameScene {
             self.enter_hit_state();
         }
     }
+    /// The hearts are centered at the top of the screen; the lost ones are gray.
+    fn paint_hearts(&self, ctx: &Ctx, surface: &mut Surface) {
+        // one character for each heart and one space between them
+        let left = (ctx.scene_size().width as i32 - (MAX_HEARTS as i32 * 2 - 1)) / 2;
+        for i in 0..MAX_HEARTS {
+            let attr = if i < self.hearts {
+                charattr!("red,black")
+            } else {
+                charattr!("gray,black")
+            };
+            surface.write_char(left + i as i32 * 2, 1, Character::with_attributes('♥', attr));
+        }
+    }
 }
 impl Scene<GameData, Screens> for GameScene {
-    fn on_paint(&self, _: &Ctx, surface: &mut Surface) {
+    fn on_paint(&self, ctx: &Ctx, surface: &mut Surface) {
         surface.clear(char!("' ',w,black"));
 
         // paint the arrows
@@ -108,6 +127,7 @@ impl Scene<GameData, Screens> for GameScene {
             };
             arrow.paint(surface, attr, charattr!("black,black"), self.origin_point);
         }
+        self.paint_hearts(ctx, surface);
     }
 
     fn on_enter(&mut self, ctx: &mut Ctx) {
@@ -134,6 +154,7 @@ impl Scene<GameData, Screens> for GameScene {
             ((ctx.scene_size().width as i32) - (self.level_size.width as i32)) / 2,
             ((ctx.scene_size().height as i32) - (self.level_size.height as i32)) / 2,
         );
+        self.hearts = MAX_HEARTS;
         self.enter_hit_state();
     }
 
@@ -151,7 +172,13 @@ impl Scene<GameData, Screens> for GameScene {
                     ctx.goto_scene(Screens::Victory);
                 }
             }
-            State::Error => self.update_error(),
+            State::Error => {
+                self.update_error();
+                // wait until the arrow is back in its place, so that the last hit can be seen
+                if self.state == State::Hit && self.hearts == 0 {
+                    ctx.goto_scene(Screens::Lose);
+                }
+            }
         }
     }
 

@@ -13,6 +13,7 @@ pub enum Screens {
     Main,
     Game,
     Victory,
+    Lose,
 }
 
 pub type Ctx = Context<GameData, Screens>;
