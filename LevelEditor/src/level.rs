@@ -1,6 +1,7 @@
 //! The level being edited and the puzzle rules. Nothing in this file depends on the UI.
 
 use level_data::ExportLevel;
+use std::collections::HashSet;
 
 /// A cell, 0-based from the top-left corner (y grows downwards).
 pub type Pos = (u32, u32);
@@ -102,6 +103,9 @@ pub struct Level {
     size: (u32, u32),
     arrows: Vec<Arrow>,
     next_id: u32,
+    /// Cells outside the shape of the level: no arrow can start there or go through them.
+    /// They exist only in the editor, `ExportLevel` does not store them.
+    cleared: HashSet<Pos>,
 }
 
 impl Level {
@@ -110,6 +114,7 @@ impl Level {
             size: (width, height),
             arrows: Vec::new(),
             next_id: 1,
+            cleared: HashSet::new(),
         }
     }
 
@@ -131,7 +136,34 @@ impl Level {
 
     pub fn empty_cells(&self) -> usize {
         let used: usize = self.arrows.iter().map(|a| a.cells.len()).sum();
-        (self.size.0 * self.size.1) as usize - used
+        self.usable_cells() - used
+    }
+
+    /// The cells that are not cleared, with or without an arrow.
+    pub fn usable_cells(&self) -> usize {
+        (self.size.0 * self.size.1) as usize - self.cleared.len()
+    }
+
+    pub fn is_cleared(&self, pos: Pos) -> bool {
+        self.cleared.contains(&pos)
+    }
+
+    pub fn has_cleared_cells(&self) -> bool {
+        !self.cleared.is_empty()
+    }
+
+    /// Clears a cell, or makes it usable again. A cell that belongs to an arrow does not change.
+    pub fn set_cleared(&mut self, pos: Pos, cleared: bool) {
+        if !cleared {
+            self.cleared.remove(&pos);
+        } else if self.arrow_at(pos).is_none() {
+            self.cleared.insert(pos);
+        }
+    }
+
+    /// True if an arrow can be drawn over the cell.
+    fn is_free(&self, pos: Pos) -> bool {
+        !self.is_cleared(pos) && self.arrow_at(pos).is_none()
     }
 
     /// Adds an arrow and returns its id, or None if it has only one cell (no direction).
@@ -143,6 +175,15 @@ impl Level {
         self.next_id += 1;
         self.arrows.push(Arrow { id, cells });
         Some(id)
+    }
+
+    /// Replaces all the arrows; the size and the cleared cells stay the same.
+    pub fn set_arrows(&mut self, arrows: Vec<Vec<Pos>>) {
+        self.arrows.clear();
+        self.next_id = 1;
+        for cells in arrows {
+            self.add(cells);
+        }
     }
 
     pub fn remove(&mut self, ids: &[u32]) {
@@ -169,6 +210,7 @@ impl Level {
     pub fn resize(&mut self, width: u32, height: u32) {
         let outside = self.outside(width, height);
         self.remove(&outside);
+        self.cleared.retain(|&(x, y)| x < width && y < height);
         self.size = (width, height);
     }
 
@@ -216,8 +258,8 @@ impl Level {
     /// * If `target` is not next to the end of the path, the gap is filled with a straight line,
     ///   or with a line that has one corner. The corner that keeps the current direction is tried
     ///   first, then the other one.
-    /// * Cells of other arrows are never crossed: a straight line stops in front of them, and
-    ///   a line with a corner is not drawn at all if both variants are blocked.
+    /// * Other arrows and cleared cells are never crossed: a straight line stops in front of them,
+    ///   and a line with a corner is not drawn at all if both variants are blocked.
     pub fn extend_path(&self, path: &mut Vec<Pos>, target: Pos) {
         let Some(&end) = path.last() else { return };
         if end == target {
@@ -229,7 +271,7 @@ impl Level {
         }
         let line = if end.0 == target.0 || end.1 == target.1 {
             let mut line = straight(end, target);
-            let free = line.iter().take_while(|&&c| self.arrow_at(c).is_none()).count();
+            let free = line.iter().take_while(|&&c| self.is_free(c)).count();
             line.truncate(free);
             line
         } else {
@@ -248,7 +290,7 @@ impl Level {
             };
             order
                 .into_iter()
-                .find(|line| line.iter().all(|&c| self.arrow_at(c).is_none()))
+                .find(|line| line.iter().all(|&c| self.is_free(c)))
                 .unwrap_or_default()
         };
         for cell in line {
@@ -290,6 +332,17 @@ impl Level {
         }
         Ok(level)
     }
+}
+
+/// All the cells between two cells, both included, in any direction (not only orthogonal).
+pub fn cells_between(from: Pos, to: Pos) -> Vec<Pos> {
+    let (dx, dy) = (to.0 as i32 - from.0 as i32, to.1 as i32 - from.1 as i32);
+    let steps = dx.abs().max(dy.abs());
+    let at = |start: u32, delta: i32, step: i32| {
+        // rounded to the nearest cell
+        start.wrapping_add_signed((2 * delta * step + steps).div_euclid(2 * steps.max(1)))
+    };
+    (0..=steps).map(|step| (at(from.0, dx, step), at(from.1, dy, step))).collect()
 }
 
 /// Cells from `from` (excluded) to `to` (included); both must be on the same row or column.
@@ -353,6 +406,48 @@ mod tests {
         assert_eq!(draw(&l, &[(0, 0), (4, 0), (4, 0)]), [(0, 0), (1, 0)]);
         // corner: right-then-down is blocked, so it goes down-then-right
         assert_eq!(draw(&l, &[(1, 0), (2, 2)]), [(1, 0), (1, 1), (1, 2), (2, 2)]);
+    }
+
+    #[test]
+    fn cleared_cells_are_not_crossed() {
+        let mut l = Level::new(5, 5);
+        for y in 0..4 {
+            l.set_cleared((2, y), true);
+        }
+        assert_eq!(l.empty_cells(), 21);
+        // straight: stops in front of the cleared cell
+        assert_eq!(draw(&l, &[(0, 0), (4, 0)]), [(0, 0), (1, 0)]);
+        // corner: right-then-down is blocked, so it goes down-then-right
+        assert_eq!(draw(&l, &[(1, 3), (3, 4)]), [(1, 3), (1, 4), (2, 4), (3, 4)]);
+        l.set_cleared((2, 0), false);
+        assert_eq!(draw(&l, &[(1, 0), (3, 0)]), [(1, 0), (2, 0), (3, 0)]);
+    }
+
+    #[test]
+    fn cells_of_arrows_cannot_be_cleared() {
+        let mut l = level(5, 5, &[(0, 0, "r")]);
+        l.set_cleared((1, 0), true);
+        assert!(!l.is_cleared((1, 0)));
+        assert_eq!(l.empty_cells(), 23);
+    }
+
+    #[test]
+    fn resize_forgets_the_cleared_cells_outside() {
+        let mut l = Level::new(5, 5);
+        l.set_cleared((4, 4), true);
+        l.set_cleared((1, 1), true);
+        l.resize(4, 4);
+        l.resize(5, 5);
+        assert!(l.is_cleared((1, 1)) && !l.is_cleared((4, 4)));
+        assert_eq!(l.empty_cells(), 24);
+    }
+
+    #[test]
+    fn lines_of_cells() {
+        assert_eq!(cells_between((2, 2), (2, 2)), [(2, 2)]);
+        assert_eq!(cells_between((3, 1), (0, 1)), [(3, 1), (2, 1), (1, 1), (0, 1)]);
+        assert_eq!(cells_between((0, 3), (3, 0)), [(0, 3), (1, 2), (2, 1), (3, 0)]);
+        assert_eq!(cells_between((0, 0), (4, 2)).len(), 5);
     }
 
     #[test]

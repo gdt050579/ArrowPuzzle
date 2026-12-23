@@ -1,5 +1,6 @@
 use crate::level_board::{arrow_color, levelboard, LevelBoard, SELECTED};
 use crate::convert_window::ConvertWindow;
+use crate::generate_window::GenerateWindow;
 use crate::import_window::ImportWindow;
 use crate::level::{Arrow, CheckResult, Level};
 use appcui::prelude::*;
@@ -91,7 +92,7 @@ impl listview::ListItem for ArrowRow {
     events = ButtonEvents + CommandBarEvents + MenuEvents + AppBarEvents + WindowEvents
         + ListViewEvents<ArrowRow> + NumericSelectorEvents<u32>,
     custom_events = LevelBoardEvents,
-    commands = [New, Save, Check, Convert, Import, Reverse, Delete, Exit]
+    commands = [New, Save, Check, Convert, Import, Generate, Reverse, Delete, Exit]
 )]
 pub struct MainWin {
     menu: Handle<MenuButton>,
@@ -103,6 +104,8 @@ pub struct MainWin {
     reverse: Handle<Button>,
     delete: Handle<Button>,
     modified: bool,
+    /// The last difficulty used to generate a level.
+    difficulty: u32,
 }
 
 impl MainWin {
@@ -118,6 +121,7 @@ impl MainWin {
             reverse: Handle::None,
             delete: Handle::None,
             modified: false,
+            difficulty: 5,
         };
         win.menu = win.appbar().add(MenuButton::new(
             "&Level",
@@ -126,6 +130,7 @@ impl MainWin {
                     {&New,Ctrl+N,cmd:New},
                     {&Save,Ctrl+S,cmd:Save},
                     {-},
+                    {'&Generate ...',F4,cmd:Generate},
                     {'&Check (can it be solved?)',F5,cmd:Check},
                     {'Con&vert ...',F7,cmd:Convert},
                     {'&Import ...',F9,cmd:Import},
@@ -264,7 +269,8 @@ impl MainWin {
     }
 
     fn confirm_losing_changes(&self, title: &str) -> bool {
-        let nothing_to_lose = !self.modified || self.level().arrows().is_empty();
+        let is_empty = self.level().arrows().is_empty() && !self.level().has_cleared_cells();
+        let nothing_to_lose = !self.modified || is_empty;
         nothing_to_lose || dialogs::validate(title, "The current level will be lost. Continue ?")
     }
 
@@ -331,6 +337,14 @@ impl MainWin {
         self.modified = false;
     }
 
+    /// The arrows are replaced only if a new level was generated; Cancel keeps them.
+    fn generate(&mut self) {
+        if let Some(result) = GenerateWindow::new(self.level(), self.difficulty).show() {
+            self.difficulty = result.difficulty;
+            self.edit(|level| level.set_arrows(result.arrows));
+        }
+    }
+
     fn exit(&mut self) {
         if self.confirm_losing_changes("Exit") {
             App::close();
@@ -344,6 +358,7 @@ impl MainWin {
             mainwin::Commands::Check => self.check(),
             mainwin::Commands::Convert => self.convert(),
             mainwin::Commands::Import => self.import(),
+            mainwin::Commands::Generate => self.generate(),
             mainwin::Commands::Reverse => self.reverse_arrow(),
             mainwin::Commands::Delete => self.delete_arrows(),
             mainwin::Commands::Exit => self.exit(),
@@ -354,7 +369,7 @@ impl MainWin {
 impl LevelBoardEvents for MainWin {
     fn on_event(&mut self, _: Handle<LevelBoard>, event: levelboard::Events) -> EventProcessStatus {
         match event {
-            levelboard::Events::ArrowAdded => {
+            levelboard::Events::ArrowAdded | levelboard::Events::ShapeChanged => {
                 self.modified = true;
                 self.refresh();
             }
@@ -420,11 +435,11 @@ impl AppBarEvents for MainWin {
 
 impl CommandBarEvents for MainWin {
     fn on_update_commandbar(&self, commandbar: &mut CommandBar) {
+        commandbar.set(key!("F4"), "Generate", mainwin::Commands::Generate);
         commandbar.set(key!("F5"), "Check", mainwin::Commands::Check);
         commandbar.set(key!("F6"), "Reverse", mainwin::Commands::Reverse);
         commandbar.set(key!("F7"), "Convert", mainwin::Commands::Convert);
         commandbar.set(key!("F8"), "Delete", mainwin::Commands::Delete);
-        commandbar.set(key!("F9"), "Import", mainwin::Commands::Import);
         commandbar.set(key!("F10"), "Exit", mainwin::Commands::Exit);
     }
 
@@ -557,6 +572,76 @@ mod tests {
             Keyboard.Press(Enter)
             Clipboard.Assert('QVIFBQcAYqQQolYEQfng')
             Screen.Paint('converted back')
+        ");
+    }
+
+    #[test]
+    fn ui_generate() {
+        run("
+            Mouse.Click(2,0,left)
+            Screen.Paint('menu')
+            Keyboard.Press(Escape)
+            // a hole in the middle, and an arrow that will be replaced
+            Keyboard.SetModifiers(Ctrl)
+            Mouse.Drag(10,7,14,7)
+            Mouse.Drag(10,8,14,8)
+            Keyboard.SetModifiers(None)
+            Mouse.Drag(4,4,10,4)
+            Keyboard.Press(F4)
+            Screen.Paint('generate')
+            Keyboard.Press(Right,3)
+            Screen.Paint('harder')
+            Keyboard.Press(Alt+C)
+            Screen.Paint('cancelled: the arrow is still there')
+            Keyboard.Press(F4)
+            Keyboard.Press(Right,3)
+            Keyboard.Press(Alt+G)
+            Screen.Paint('generated')
+            Keyboard.Press(F5)
+            Screen.Paint('check')
+            Keyboard.Press(Enter)
+            Keyboard.Press(F4)
+            Screen.Paint('the difficulty is remembered')
+        ");
+    }
+
+    #[test]
+    fn ui_shape() {
+        run("
+            // clears a diagonal, although the mouse skips cells
+            Keyboard.SetModifiers(Ctrl)
+            Mouse.Drag(4,4,22,13)
+            Keyboard.SetModifiers(None)
+            Screen.Paint('diagonal cleared')
+            // an arrow stops in front of a cleared cell, and cannot start on one
+            Mouse.Drag(4,9,20,9)
+            Mouse.Drag(4,4,12,4)
+            Screen.Paint('arrow stopped')
+            // the first cell decides: starting on a cleared cell restores all of them,
+            // and Ctrl can be released before the mouse button
+            Keyboard.SetModifiers(Ctrl)
+            Mouse.Press(4,4,left)
+            Keyboard.SetModifiers(None)
+            Mouse.Move(8,6)
+            Mouse.Release(8,6,left)
+            Screen.Paint('three cells restored')
+            // the cells of an arrow stay; leaving the level and coming back draws no line
+            Keyboard.SetModifiers(Ctrl)
+            Mouse.Press(6,8,left)
+            Mouse.Move(6,10)
+            Mouse.Move(6,16)
+            Mouse.Move(12,13)
+            Mouse.Release(12,13,left)
+            Screen.Paint('around the arrow')
+            // Escape cancels
+            Mouse.Press(18,4,left)
+            Mouse.Move(22,4)
+            Keyboard.SetModifiers(None)
+            Keyboard.Press(Escape)
+            Mouse.Release(22,4,left)
+            Screen.Paint('cancelled')
+            Keyboard.Press(Ctrl+N)
+            Screen.Paint('asks first')
         ");
     }
 

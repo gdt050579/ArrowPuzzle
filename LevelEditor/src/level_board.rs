@@ -1,6 +1,7 @@
-//! The drawing surface: shows the level and turns mouse drags into arrows.
+//! The drawing surface: shows the level and turns mouse drags into arrows, or, with Ctrl, into
+//! changes of the shape of the level.
 
-use crate::level::{Arrow, Level, Pos};
+use crate::level::{cells_between, Arrow, Level, Pos};
 use appcui::prelude::*;
 
 /// On screen every cell is two characters wide, so that it looks roughly square.
@@ -29,11 +30,22 @@ pub fn arrow_color(id: u32) -> Color {
     COLORS[id as usize % COLORS.len()]
 }
 
-#[CustomControl(overwrite = OnPaint + OnMouseEvent + OnResize + OnKeyPressed, emit = ArrowAdded + SelectionChanged)]
+/// A Ctrl + drag: every cell under the mouse gets the same state.
+struct ShapeDrag {
+    /// True to clear the cells, false to make them usable again.
+    clear: bool,
+    /// The previous cell, or None if the mouse was outside the level.
+    last: Option<Pos>,
+    /// The level before the drag, for Escape.
+    before: Level,
+}
+
+#[CustomControl(overwrite = OnPaint + OnMouseEvent + OnResize + OnKeyPressed, emit = ArrowAdded + ShapeChanged + SelectionChanged)]
 pub struct LevelBoard {
     level: Level,
     /// The arrow that is being drawn (empty when nothing is drawn).
     path: Vec<Pos>,
+    shape_drag: Option<ShapeDrag>,
     selected: Option<u32>,
     /// Where the mouse was at the last event of the current drag.
     mouse: (i32, i32),
@@ -48,6 +60,7 @@ impl LevelBoard {
             base: ControlBase::new(layout, true),
             level,
             path: Vec::new(),
+            shape_drag: None,
             selected: None,
             mouse: (0, 0),
             scrollbars: ScrollBars::new(true),
@@ -66,6 +79,7 @@ impl LevelBoard {
     /// Lets `change` modify the level, then brings the control up to date with it.
     pub fn edit(&mut self, change: impl FnOnce(&mut Level)) {
         self.path.clear();
+        self.shape_drag = None;
         change(&mut self.level);
         self.selected = self.selected.filter(|&id| self.level.arrow(id).is_some());
         self.update_scrollbars();
@@ -119,6 +133,29 @@ impl LevelBoard {
         let cell = self.nearest_cell(x, y);
         self.level.extend_path(&mut self.path, cell);
         self.scroll_to(cell);
+    }
+
+    /// Continues the change of the shape up to the mouse position.
+    fn shape_to(&mut self, x: i32, y: i32) {
+        if self.mouse == (x, y) {
+            return;
+        }
+        self.mouse = (x, y);
+        let cell = self.cell_at(x, y);
+        let Some(drag) = self.shape_drag.as_mut() else { return };
+        let last = std::mem::replace(&mut drag.last, cell);
+        if let Some(cell) = cell {
+            // the mouse may skip cells
+            for c in cells_between(last.unwrap_or(cell), cell) {
+                self.level.set_cleared(c, drag.clear);
+            }
+            self.scroll_to(cell);
+        }
+    }
+
+    /// True while the mouse draws an arrow or changes the shape.
+    fn is_dragging(&self) -> bool {
+        !self.path.is_empty() || self.shape_drag.is_some()
     }
 
     /// Lets the scrollbars process a mouse event.
@@ -220,8 +257,10 @@ impl OnPaint for LevelBoard {
         surface.draw_rect(frame, LineType::Single, CharAttribute::with_color(frame_color, back));
         for y in 0..h as i32 {
             for x in 0..w as i32 {
-                let dot = Character::with_attributes('·', dim);
-                surface.write_char(o.x + LEFT + x * CELL_WIDTH, o.y + TOP + y, dot);
+                if !self.level.is_cleared((x as u32, y as u32)) {
+                    let dot = Character::with_attributes('·', dim);
+                    surface.write_char(o.x + LEFT + x * CELL_WIDTH, o.y + TOP + y, dot);
+                }
             }
         }
 
@@ -250,8 +289,8 @@ impl OnPaint for LevelBoard {
 
 impl OnMouseEvent for LevelBoard {
     fn on_mouse_event(&mut self, event: &MouseEvent) -> EventProcessStatus {
-        // the scrollbars must not react while an arrow is drawn over them
-        if self.has_scrollbars && self.path.is_empty() && self.scrollbars_event(event) {
+        // the scrollbars must not react to a drag that started on the level
+        if self.has_scrollbars && !self.is_dragging() && self.scrollbars_event(event) {
             return EventProcessStatus::Processed;
         }
         match event {
@@ -259,11 +298,22 @@ impl OnMouseEvent for LevelBoard {
                 let Some(cell) = self.cell_at(data.x, data.y) else {
                     return EventProcessStatus::Ignored;
                 };
+                if data.modifier.contains(KeyModifier::Ctrl) {
+                    if self.level.arrow_at(cell).is_none() {
+                        let before = self.level.clone();
+                        let clear = !self.level.is_cleared(cell);
+                        self.level.set_cleared(cell, clear);
+                        self.shape_drag = Some(ShapeDrag { clear, last: Some(cell), before });
+                        self.mouse = (data.x, data.y);
+                    }
+                    return EventProcessStatus::Processed;
+                }
                 match self.level.arrow_at(cell).map(|a| a.id) {
                     Some(id) => {
                         self.selected = Some(id);
                         self.raise_event(levelboard::Events::SelectionChanged);
                     }
+                    None if self.level.is_cleared(cell) => {}
                     None => {
                         self.path = vec![cell];
                         self.mouse = (data.x, data.y);
@@ -282,6 +332,17 @@ impl OnMouseEvent for LevelBoard {
                     self.selected = Some(id);
                     self.raise_event(levelboard::Events::ArrowAdded);
                 }
+                EventProcessStatus::Processed
+            }
+            // Ctrl matters only when the drag starts, it can be released before the mouse button
+            MouseEvent::Drag(data) if self.shape_drag.is_some() => {
+                self.shape_to(data.x, data.y);
+                EventProcessStatus::Processed
+            }
+            MouseEvent::Released(data) if self.shape_drag.is_some() => {
+                self.shape_to(data.x, data.y);
+                self.shape_drag = None;
+                self.raise_event(levelboard::Events::ShapeChanged);
                 EventProcessStatus::Processed
             }
             MouseEvent::Wheel(direction) => {
@@ -303,8 +364,13 @@ impl OnKeyPressed for LevelBoard {
     fn on_key_pressed(&mut self, key: Key, _character: char) -> EventProcessStatus {
         let (x, y) = (self.scrollbars.horizontal_index(), self.scrollbars.vertical_index());
         match key.value() {
-            // cancels the arrow that is being drawn
-            key!("Escape") if !self.path.is_empty() => self.path.clear(),
+            // cancels what the mouse is doing
+            key!("Escape") if self.is_dragging() => {
+                self.path.clear();
+                if let Some(drag) = self.shape_drag.take() {
+                    self.level = drag.before;
+                }
+            }
             key!("Up") => self.scrollbars.set_indexes(x, y.saturating_sub(1)),
             key!("Down") => self.scrollbars.set_indexes(x, y + 1),
             key!("Left") => self.scrollbars.set_indexes(x.saturating_sub(1), y),

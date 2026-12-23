@@ -1,4 +1,6 @@
+mod arrowgen;
 mod convert_window;
+mod generate_window;
 mod import_window;
 mod level;
 mod level_board;
