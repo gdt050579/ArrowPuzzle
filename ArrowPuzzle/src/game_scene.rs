@@ -1,5 +1,5 @@
-use crate::HitMatrix;
-use crate::arrow::Arrow;
+use crate::arrow::{Arrow, Direction};
+use crate::{HitMatrix, ScrollView};
 use crate::common::*;
 use appcui::prelude::*;
 use level_data::ExportLevel;
@@ -19,7 +19,11 @@ pub struct GameScene {
     level_size: Size,
     arrows: Vec<Option<Arrow>>,
     hit_matrix: HitMatrix,
+    /// Where the level starts on the screen; it changes when the level is scrolled.
     origin_point: Point,
+    view: ScrollView,
+    /// The last known position of the mouse.
+    mouse: Option<Point>,
     selected_arrow: Option<usize>,
     hearts: u32,
 }
@@ -31,18 +35,46 @@ impl GameScene {
             arrows: Vec::with_capacity(16),
             hit_matrix: HitMatrix::new(),
             origin_point: Point::ORIGIN,
+            view: ScrollView::new(),
+            mouse: None,
             selected_arrow: None,
             hearts: MAX_HEARTS,
         }
     }
-    fn update_selected_arrow(&mut self, x: i32, y: i32) {
-        let x = x - self.origin_point.x;
-        let y = y - self.origin_point.y;
-        if x < 0 || y < 0 {
-            self.selected_arrow = None;
-        } else {
-            self.selected_arrow = self.hit_matrix.get(x as u32, y as u32);
-        }        
+    /// Selects the arrow under the mouse, if the mouse is over the visible part of the level.
+    fn update_selected_arrow(&mut self) {
+        self.selected_arrow = None;
+        if let Some(mouse) = self.mouse
+            && self.view.area().contains(mouse)
+        {
+            let x = mouse.x - self.origin_point.x;
+            let y = mouse.y - self.origin_point.y;
+            if x >= 0 && y >= 0 {
+                self.selected_arrow = self.hit_matrix.get(x as u32, y as u32);
+            }
+        }
+    }
+    fn set_mouse(&mut self, mouse: Option<Point>) {
+        self.mouse = mouse;
+        self.view.set_mouse(mouse);
+    }
+    /// Must be called after the view was scrolled or resized.
+    fn update_origin(&mut self, ctx: &Ctx) {
+        let origin = self.view.origin(ctx.scene_size());
+        if origin != self.origin_point {
+            self.origin_point = origin;
+            if self.state == State::Hit {
+                // there is something else under the mouse now
+                self.update_selected_arrow();
+            }
+        }
+    }
+    fn scroll_step(&mut self, ctx: &Ctx, dir: Direction) {
+        if self.state == State::Hit && self.view.scroll_step(dir) {
+            // a bar can appear or disappear under the mouse
+            self.view.set_mouse(self.mouse);
+            self.update_origin(ctx);
+        }
     }
     fn enter_hit_state(&mut self) {
         self.state = State::Hit;
@@ -106,7 +138,9 @@ impl Scene<GameData, Screens> for GameScene {
     fn on_paint(&self, ctx: &Ctx, surface: &mut Surface) {
         surface.clear(char!("' ',w,black"));
 
-        // paint the arrows
+        // paint the arrows, but only the part that is not covered by the bars or by the hearts
+        let area = self.view.area();
+        surface.set_clip(area.left(), area.top(), area.right(), area.bottom());
         let selected = self.selected_arrow.unwrap_or(usize::MAX);
         let attr = match self.state {
             State::Hit => charattr!("w,black"),
@@ -127,6 +161,8 @@ impl Scene<GameData, Screens> for GameScene {
             };
             arrow.paint(surface, attr, charattr!("black,black"), self.origin_point);
         }
+        surface.reset_clip();
+        self.view.paint_bars(surface);
         self.paint_hearts(ctx, surface);
     }
 
@@ -150,12 +186,11 @@ impl Scene<GameData, Screens> for GameScene {
             }
             self.arrows.push(Some(arrow));
         }
-        self.origin_point = Point::new(
-            ((ctx.scene_size().width as i32) - (self.level_size.width as i32)) / 2,
-            ((ctx.scene_size().height as i32) - (self.level_size.height as i32)) / 2,
-        );
         self.hearts = MAX_HEARTS;
+        self.mouse = None;
         self.enter_hit_state();
+        self.view.reset(self.level_size, ctx.scene_size());
+        self.update_origin(ctx);
     }
 
     fn on_exit(&mut self, _ctx: &mut Ctx) {}
@@ -164,7 +199,10 @@ impl Scene<GameData, Screens> for GameScene {
 
     fn on_update(&mut self, ctx: &mut Ctx, _ticks: u64) {
         match self.state {
-            State::Hit => {}
+            State::Hit => {
+                self.view.update();
+                self.update_origin(ctx);
+            }
             State::Move => {
                 self.update_move();
                 // only a move can remove the last arrow
@@ -182,20 +220,40 @@ impl Scene<GameData, Screens> for GameScene {
         }
     }
 
-    fn on_key_pressed(&mut self, _ctx: &mut Ctx, _key: Key, _ch: char) {}
+    fn on_key_pressed(&mut self, ctx: &mut Ctx, key: Key, _ch: char) {
+        match key.code {
+            KeyCode::Up => self.scroll_step(ctx, Direction::Up),
+            KeyCode::Down => self.scroll_step(ctx, Direction::Down),
+            KeyCode::Left => self.scroll_step(ctx, Direction::Left),
+            KeyCode::Right => self.scroll_step(ctx, Direction::Right),
+            _ => {}
+        }
+    }
 
-    fn on_mouse_event(&mut self, _ctx: &mut Ctx, ev: &MouseEvent) {
-        // the mouse is ignored while an arrow moves
+    fn on_mouse_event(&mut self, ctx: &mut Ctx, ev: &MouseEvent) {
+        // the position is needed in every state: the mouse may already be still when the arrow stops
+        match ev {
+            MouseEvent::Enter | MouseEvent::Leave => self.set_mouse(None),
+            MouseEvent::Over(point) => self.set_mouse(Some(*point)),
+            MouseEvent::Pressed(med)
+            | MouseEvent::Released(med)
+            | MouseEvent::DoubleClick(med)
+            | MouseEvent::Drag(med) => self.set_mouse(Some(Point::new(med.x, med.y))),
+            MouseEvent::Wheel(_) => {}
+        }
+        // other than that, the mouse is ignored while an arrow moves
         if self.state != State::Hit {
             return;
         }
         match ev {
-            MouseEvent::Enter |
-            MouseEvent::Leave => self.selected_arrow = None,
-            MouseEvent::Over(point) => self.update_selected_arrow(point.x, point.y),
+            MouseEvent::Enter | MouseEvent::Leave | MouseEvent::Over(_) => self.update_selected_arrow(),
+            MouseEvent::Wheel(MouseWheelDirection::Up) => self.scroll_step(ctx, Direction::Up),
+            MouseEvent::Wheel(MouseWheelDirection::Down) => self.scroll_step(ctx, Direction::Down),
+            MouseEvent::Wheel(MouseWheelDirection::Left) => self.scroll_step(ctx, Direction::Left),
+            MouseEvent::Wheel(MouseWheelDirection::Right) => self.scroll_step(ctx, Direction::Right),
             // the second of two quick clicks is reported as a double click
-            MouseEvent::Pressed(med) | MouseEvent::DoubleClick(med) => {
-                self.update_selected_arrow(med.x, med.y);
+            MouseEvent::Pressed(_) | MouseEvent::DoubleClick(_) => {
+                self.update_selected_arrow();
                 if self.selected_arrow.is_some() {
                     self.state = State::Move;
                 }
@@ -205,5 +263,9 @@ impl Scene<GameData, Screens> for GameScene {
 
     }
 
-    fn on_resize(&mut self, _ctx: &mut Ctx, _size: Size) {}
+    fn on_resize(&mut self, ctx: &mut Ctx, size: Size) {
+        self.view.resize(size);
+        self.view.set_mouse(self.mouse);
+        self.update_origin(ctx);
+    }
 }

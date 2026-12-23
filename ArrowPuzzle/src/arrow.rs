@@ -148,7 +148,7 @@ impl Direction {
         }
     }
 
-    fn triangle(self) -> SpecialChar {
+    pub fn triangle(self) -> SpecialChar {
         match self {
             Direction::Up => SpecialChar::TriangleUp,
             Direction::Down => SpecialChar::TriangleDown,

@@ -5,6 +5,7 @@ mod game_scene;
 mod victory_scene;
 mod lose_scene;
 mod hit_matrix;
+mod scroll_view;
 mod arrow;
 mod backgound_arrow_anim;
 
@@ -17,6 +18,7 @@ use game_scene::GameScene;
 use victory_scene::VictoryScene;
 use lose_scene::LoseScene;
 use hit_matrix::HitMatrix;
+use scroll_view::ScrollView;
 
 fn main() -> Result<(), appcui::system::Error> {
     App::scene_app(GameData::new())
