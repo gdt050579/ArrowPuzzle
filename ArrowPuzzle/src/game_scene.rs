@@ -3,7 +3,19 @@ use crate::arrow::Arrow;
 use crate::common::*;
 use appcui::prelude::*;
 use level_data::ExportLevel;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum State {
+    /// The player chooses an arrow; `selected_arrow` is the one under the mouse.
+    Hit,
+    /// `selected_arrow` moves forward until it leaves the level or hits something.
+    Move,
+    /// `selected_arrow` hit something and moves back to where it started.
+    Error,
+}
+
 pub struct GameScene {
+    state: State,
     level_size: Size,
     arrows: Vec<Option<Arrow>>,
     hit_matrix: HitMatrix,
@@ -13,6 +25,7 @@ pub struct GameScene {
 impl GameScene {
     pub fn new() -> Self {
         Self {
+            state: State::Hit,
             level_size: Size::ZERO,
             arrows: Vec::with_capacity(16),
             hit_matrix: HitMatrix::new(),
@@ -29,22 +42,74 @@ impl GameScene {
             self.selected_arrow = self.hit_matrix.get(x as u32, y as u32);
         }        
     }
+    fn enter_hit_state(&mut self) {
+        self.state = State::Hit;
+        self.selected_arrow = None;
+    }
+    fn update_move(&mut self) {
+        let Some(index) = self.selected_arrow else {
+            return self.enter_hit_state();
+        };
+        let Some(arrow) = &mut self.arrows[index] else {
+            return self.enter_hit_state();
+        };
+        arrow.move_next();
+        if let Some(head) = arrow.head() {
+            let p = head.point();
+            if self.hit_matrix.contains(p.x, p.y) && !self.hit_matrix.is_empty(p.x as u32, p.y as u32) {
+                self.state = State::Error;
+                return;
+            }
+        }
+        // the parts before `start` are only the trail
+        let has_left = arrow.parts[arrow.start..].iter().all(|part| {
+            let p = part.point();
+            !self.hit_matrix.contains(p.x, p.y)
+        });
+        if has_left {
+            // the arrow kept its cells in the hit matrix until now
+            for part in &arrow.parts {
+                let p = part.point();
+                if self.hit_matrix.contains(p.x, p.y) {
+                    self.hit_matrix.clear_cell(p.x as u32, p.y as u32);
+                }
+            }
+            self.arrows[index] = None;
+            self.enter_hit_state();
+        }
+    }
+    fn update_error(&mut self) {
+        let arrow = self.selected_arrow.and_then(|index| self.arrows[index].as_mut());
+        let is_moving = arrow.is_some_and(|arrow| arrow.move_back());
+        if !is_moving {
+            self.enter_hit_state();
+        }
+    }
 }
 impl Scene<GameData, Screens> for GameScene {
     fn on_paint(&self, _: &Ctx, surface: &mut Surface) {
         surface.clear(char!("' ',w,black"));
 
         // paint the arrows
-        let hovered = self.selected_arrow.unwrap_or(usize::MAX);
-        for (index,arrow) in self.arrows.iter().enumerate() {
-            let attr = if index == hovered {
-                charattr!("aqua,black")
-            } else {
-                charattr!("w,black")
-            };
-            if let Some(arrow) = arrow {
+        let selected = self.selected_arrow.unwrap_or(usize::MAX);
+        let attr = match self.state {
+            State::Hit => charattr!("w,black"),
+            State::Move | State::Error => charattr!("gray,black"),
+        };
+        for (index, arrow) in self.arrows.iter().enumerate() {
+            if let Some(arrow) = arrow
+                && index != selected
+            {
                 arrow.paint(surface, attr, self.origin_point);
             }
+        }
+        // the selected arrow is painted last, so that it is on top of the others when it moves
+        if let Some(Some(arrow)) = self.arrows.get(selected) {
+            let attr = match self.state {
+                State::Hit | State::Move => charattr!("aqua,black"),
+                State::Error => charattr!("red,black"),
+            };
+            arrow.paint(surface, attr, self.origin_point);
         }
     }
 
@@ -72,23 +137,39 @@ impl Scene<GameData, Screens> for GameScene {
             ((ctx.scene_size().width as i32) - (self.level_size.width as i32)) / 2,
             ((ctx.scene_size().height as i32) - (self.level_size.height as i32)) / 2,
         );
-        self.selected_arrow = None;
+        self.enter_hit_state();
     }
 
     fn on_exit(&mut self, _ctx: &mut Ctx) {}
 
     fn on_close(&mut self, _ctx: &mut Ctx) {}
 
-    fn on_update(&mut self, _ctx: &mut Ctx, _ticks: u64) {}
+    fn on_update(&mut self, _ctx: &mut Ctx, _ticks: u64) {
+        match self.state {
+            State::Hit => {}
+            State::Move => self.update_move(),
+            State::Error => self.update_error(),
+        }
+    }
 
     fn on_key_pressed(&mut self, _ctx: &mut Ctx, _key: Key, _ch: char) {}
 
     fn on_mouse_event(&mut self, _ctx: &mut Ctx, ev: &MouseEvent) {
+        // the mouse is ignored while an arrow moves
+        if self.state != State::Hit {
+            return;
+        }
         match ev {
             MouseEvent::Enter |
             MouseEvent::Leave => self.selected_arrow = None,
             MouseEvent::Over(point) => self.update_selected_arrow(point.x, point.y),
-            MouseEvent::Pressed(med) => self.update_selected_arrow(med.x, med.y),
+            // the second of two quick clicks is reported as a double click
+            MouseEvent::Pressed(med) | MouseEvent::DoubleClick(med) => {
+                self.update_selected_arrow(med.x, med.y);
+                if self.selected_arrow.is_some() {
+                    self.state = State::Move;
+                }
+            }
             _ => {}
         }
 

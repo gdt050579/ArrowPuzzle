@@ -17,6 +17,9 @@ impl HitMatrix {
         self.sz = sz;
         
     }
+    pub fn contains(&self, x: i32, y: i32) -> bool {
+        x >= 0 && y >= 0 && (x as u32) < self.sz.width && (y as u32) < self.sz.height
+    }
     pub fn get(&self, x: u32, y: u32) -> Option<usize> {
         if x >= self.sz.width || y >= self.sz.height {
             return None;
