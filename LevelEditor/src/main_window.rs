@@ -133,7 +133,7 @@ impl MainWin {
                     {'&Generate ...',F4,cmd:Generate},
                     {'&Check (can it be solved?)',F5,cmd:Check},
                     {'Con&vert ...',F7,cmd:Convert},
-                    {'&Import ...',F9,cmd:Import},
+                    {'&Import ...',cmd:Import},
                     {-},
                     {E&xit,cmd:Exit}
                 ]"
@@ -544,11 +544,13 @@ mod tests {
         run("
             // cancelled: nothing changes
             Mouse.Drag(4,4,6,4)
-            Keyboard.Press(F9)
+            Mouse.Click(2,0,left)
+            Mouse.Click(5,8,left)
             Screen.Paint('import')
             Keyboard.Press(Alt+C)
             // not a level: the window stays open
-            Keyboard.Press(F9)
+            Mouse.Click(2,0,left)
+            Mouse.Click(5,8,left)
             Clipboard.SetText('Zm9vYmFy')
             Keyboard.Press(Ctrl+V)
             Keyboard.Press(Alt+I)

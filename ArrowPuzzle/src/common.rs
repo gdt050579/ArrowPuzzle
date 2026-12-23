@@ -11,6 +11,7 @@ impl GameData {
 #[derive(SceneType, Copy, Clone)]
 pub enum Screens {
     Main,
+    Game,
 }
 
 pub type Ctx = Context<GameData, Screens>;
