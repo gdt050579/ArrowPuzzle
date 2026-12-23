@@ -4,6 +4,7 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
+level_data = { path = "../LevelData" }
 appcui = {version = "0.5", features = ["TCIF"] }
 rand = "0.10"
 tcif = "0.1"

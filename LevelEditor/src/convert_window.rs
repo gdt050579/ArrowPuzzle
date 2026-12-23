@@ -1,8 +1,7 @@
 //! Shows a level as base64 text that can be copied to the clipboard.
 
-use crate::base64;
-use crate::level::ExportLevel;
 use appcui::prelude::*;
+use level_data::ExportLevel;
 
 #[ModalWindow(events = ButtonEvents)]
 pub struct ConvertWindow {
@@ -14,7 +13,7 @@ pub struct ConvertWindow {
 
 impl ConvertWindow {
     pub fn new(level: &ExportLevel) -> Self {
-        let data = level.as_blt_data();
+        let bytes = level.as_blt_data().len();
         let mut win = Self {
             base: ModalWindow::new("Convert", layout!("a:c,w:60,h:12"), window::Flags::None),
             info: Handle::None,
@@ -26,9 +25,9 @@ impl ConvertWindow {
             0 => "can NOT be solved (solve moves: 0)".to_string(),
             n => format!("solve moves: {n}"),
         };
-        win.info = win.add(Label::new(&format!("{} bytes, {moves}", data.len()), layout!("l:1,t:1,r:1,h:1")));
+        win.info = win.add(Label::new(&format!("{bytes} bytes, {moves}"), layout!("l:1,t:1,r:1,h:1")));
         win.text = win.add(TextField::new(
-            &base64::encode(&data),
+            &level.as_base64(),
             layout!("l:1,t:2,r:1,h:5"),
             textfield::Flags::Readonly,
         ));

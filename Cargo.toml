@@ -4,6 +4,7 @@ resolver = "2"
 members = [
   "ArrowPuzzle",
   "LevelEditor",
+  "LevelData",
 ]
 
 [workspace.lints.clippy]

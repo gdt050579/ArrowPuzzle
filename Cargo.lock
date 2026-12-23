@@ -7,6 +7,7 @@ name = "ArrowPuzzle"
 version = "0.1.0"
 dependencies = [
  "appcui",
+ "level_data",
  "rand",
  "tcif",
 ]
@@ -61,6 +62,7 @@ name = "arrow_levels_editor"
 version = "0.1.0"
 dependencies = [
  "appcui",
+ "level_data",
 ]
 
 [[package]]
@@ -450,6 +452,10 @@ dependencies = [
  "futures-util",
  "wasm-bindgen",
 ]
+
+[[package]]
+name = "level_data"
+version = "0.1.0"
 
 [[package]]
 name = "libc"

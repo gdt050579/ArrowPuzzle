@@ -5,6 +5,7 @@ edition = "2021"
 description = "editor"
 
 [dependencies]
+level_data = { path = "../LevelData" }
 appcui = "0.5.16"
 
 [lints] 

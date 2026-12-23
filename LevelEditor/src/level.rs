@@ -1,95 +1,13 @@
 //! The level being edited and the puzzle rules. Nothing in this file depends on the UI.
 
-use std::collections::HashMap;
+use level_data::ExportLevel;
 
 /// A cell, 0-based from the top-left corner (y grows downwards).
 pub type Pos = (u32, u32);
 
-/// Limits for the width and the height of a level.
+/// Limits of the editor for the width and the height of a level.
 pub const MIN_SIZE: u32 = 2;
 pub const MAX_SIZE: u32 = 99;
-
-/// Same format as in the `arrow_levels` project.
-#[derive(Debug, PartialEq)]
-pub struct ExportLevel {
-    pub size: (u32, u32),
-    /// `(x, y, directions)`: the tail cell, then one letter (`l`/`r`/`u`/`d`) per step to the head.
-    pub arrows: Vec<(u32, u32, &'static str)>,
-    /// Moves needed to solve the level: one per arrow, or 0 if it cannot be solved.
-    pub solve_moves: u16,
-}
-
-impl ExportLevel {
-    /// The level in the smallest binary form:
-    ///
-    /// ```text
-    /// magic        2 bytes  "AR"
-    /// width        1 byte
-    /// height       1 byte
-    /// solve_moves  2 bytes  little endian
-    /// cells        bits, from the highest bit of each byte to the lowest
-    /// ```
-    ///
-    /// The cells are visited row by row, skipping those covered by an arrow that was already
-    /// written. For each one:
-    /// * `0`: no arrow starts here (it is empty, or part of an arrow that starts later)
-    /// * `1`: an arrow starts here. Its first direction follows (2 bits: 0 = up, 1 = right,
-    ///   2 = down, 3 = left), then 2 bits for each next step: 0 = straight, 1 = turn right,
-    ///   3 = turn left, 2 = the arrow ends (an arrow can never go back, so 2 is free).
-    ///
-    /// The data ends after the last cell; the unused bits of the last byte are 0.
-    pub fn as_blt_data(&self) -> Vec<u8> {
-        const END: u8 = 2;
-        let (width, height) = self.size;
-        let byte = |value: u32| u8::try_from(value).expect("a level can have at most 255 x 255 cells");
-
-        let starts: HashMap<(u32, u32), &str> = self.arrows.iter().map(|&(x, y, dirs)| ((x, y), dirs)).collect();
-        let mut covered = vec![false; (width * height) as usize];
-        let mut bits: Vec<bool> = Vec::new();
-        for y in 0..height {
-            for x in 0..width {
-                if covered[(y * width + x) as usize] {
-                    continue;
-                }
-                let Some(directions) = starts.get(&(x, y)) else {
-                    bits.push(false);
-                    continue;
-                };
-                bits.push(true);
-                let mut push2 = |value: u8| bits.extend([value & 2 != 0, value & 1 != 0]);
-                let (mut cx, mut cy) = (x, y);
-                // relative to "up", the first turn is the direction itself
-                let mut previous = 0;
-                for letter in directions.chars() {
-                    let direction = match letter {
-                        'u' => 0,
-                        'r' => 1,
-                        'd' => 2,
-                        'l' => 3,
-                        other => panic!("unknown direction: {other}"),
-                    };
-                    push2((direction + 4 - previous) % 4);
-                    previous = direction;
-                    match direction {
-                        0 => cy -= 1,
-                        1 => cx += 1,
-                        2 => cy += 1,
-                        _ => cx -= 1,
-                    }
-                    covered[(cy * width + cx) as usize] = true;
-                }
-                push2(END);
-            }
-        }
-
-        let mut data = vec![b'A', b'R', byte(width), byte(height)];
-        data.extend(self.solve_moves.to_le_bytes());
-        data.extend(bits.chunks(8).map(|chunk| {
-            chunk.iter().enumerate().fold(0u8, |acc, (i, &bit)| acc | (bit as u8) << (7 - i))
-        }));
-        data
-    }
-}
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Dir {
@@ -111,6 +29,10 @@ impl Dir {
         } else {
             Dir::Up
         }
+    }
+
+    fn from_letter(letter: char) -> Option<Dir> {
+        [Dir::Up, Dir::Down, Dir::Left, Dir::Right].into_iter().find(|d| d.letter() == letter)
     }
 
     pub fn letter(self) -> char {
@@ -338,76 +260,35 @@ impl Level {
         }
     }
 
-    /// Reads the format written by `ExportLevel::as_blt_data` (described there).
-    ///
-    /// `solve_moves` is not kept: it is computed again by `export`, for the edited level.
-    pub fn from_blt_data(data: &[u8]) -> Result<Level, String> {
-        let (header, body) = data.split_at_checked(6).ok_or("The data is too short.")?;
-        if &header[..2] != b"AR" {
-            return Err("The data does not start with the 'AR' mark.".to_string());
-        }
-        let size @ (width, height) = (header[2] as u32, header[3] as u32);
-        let allowed = MIN_SIZE..=MAX_SIZE;
-        if !allowed.contains(&width) || !allowed.contains(&height) {
-            return Err(format!("The size is {width} x {height}; the editor needs {MIN_SIZE} to {MAX_SIZE}."));
-        }
-
-        let mut position = 0;
-        let mut read = |count: usize| {
-            let mut value = 0;
-            for _ in 0..count {
-                let byte = *body.get(position / 8).ok_or("The data ends too early.")?;
-                value = value << 1 | (byte >> (7 - position % 8) & 1) as usize;
-                position += 1;
-            }
-            Ok::<usize, String>(value)
-        };
-        let mut level = Level::new(width, height);
-        let mut covered = vec![false; (width * height) as usize];
-        let index = |(x, y): Pos| (y * width + x) as usize;
-        for start in (0..height).flat_map(|y| (0..width).map(move |x| (x, y))) {
-            if covered[index(start)] || read(1)? == 0 {
-                continue;
-            }
-            covered[index(start)] = true;
-            let mut cells = vec![start];
-            let mut pos = start;
-            let mut direction = read(2)?;
-            loop {
-                pos = [Dir::Up, Dir::Right, Dir::Down, Dir::Left][direction]
-                    .step(pos, size)
-                    .ok_or_else(|| format!("The arrow from {},{} leaves the level.", start.0, start.1))?;
-                if std::mem::replace(&mut covered[index(pos)], true) {
-                    return Err(format!("The arrow from {},{} crosses an arrow.", start.0, start.1));
-                }
-                cells.push(pos);
-                match read(2)? {
-                    2 => break,
-                    turn => direction = (direction + turn) % 4,
-                }
-            }
-            level.add(cells);
-        }
-        if body.len() != position.div_ceil(8) {
-            return Err("There is extra data after the level.".to_string());
-        }
-        Ok(level)
-    }
-
-    /// The directions are leaked because `ExportLevel` uses `&'static str`.
+    /// The opposite of `import`.
     pub fn export(&self) -> ExportLevel {
         ExportLevel {
             size: self.size,
-            arrows: self
-                .arrows
-                .iter()
-                .map(|a| (a.cells[0].0, a.cells[0].1, &*a.directions().leak()))
-                .collect(),
+            arrows: self.arrows.iter().map(|a| (a.cells[0].0, a.cells[0].1, a.directions())).collect(),
             solve_moves: match self.check() {
                 CheckResult::Solvable { .. } => self.arrows.len() as u16,
                 CheckResult::Empty | CheckResult::Stuck(_) => 0,
             },
         }
+    }
+
+    /// `solve_moves` is not kept: `export` computes it again, for the edited level.
+    pub fn import(data: &ExportLevel) -> Result<Level, String> {
+        let (width, height) = data.size;
+        let allowed = MIN_SIZE..=MAX_SIZE;
+        if !allowed.contains(&width) || !allowed.contains(&height) {
+            return Err(format!("The size is {width} x {height}; the editor needs {MIN_SIZE} to {MAX_SIZE}."));
+        }
+        let mut level = Level::new(width, height);
+        for (x, y, directions) in &data.arrows {
+            let mut cells = vec![(*x, *y)];
+            for letter in directions.chars() {
+                let next = Dir::from_letter(letter).and_then(|dir| dir.step(cells[cells.len() - 1], data.size));
+                cells.push(next.ok_or_else(|| format!("The arrow from {x},{y} is not valid."))?);
+            }
+            level.add(cells);
+        }
+        Ok(level)
     }
 }
 
@@ -441,21 +322,8 @@ mod tests {
 
     /// Builds a level from the export format.
     fn level(width: u32, height: u32, arrows: &[(u32, u32, &str)]) -> Level {
-        let mut level = Level::new(width, height);
-        for &(x, y, directions) in arrows {
-            let mut cells = vec![(x, y)];
-            for d in directions.chars() {
-                let dir = match d {
-                    'u' => Dir::Up,
-                    'd' => Dir::Down,
-                    'l' => Dir::Left,
-                    _ => Dir::Right,
-                };
-                cells.push(dir.step(*cells.last().unwrap(), level.size).unwrap());
-            }
-            level.add(cells);
-        }
-        level
+        let arrows = arrows.iter().map(|&(x, y, d)| (x, y, d.to_string())).collect();
+        Level::import(&ExportLevel { size: (width, height), arrows, solve_moves: 0 }).unwrap()
     }
 
     #[test]
@@ -464,7 +332,7 @@ mod tests {
         l.add(draw(&l, &[(2, 2), (1, 2), (1, 1), (2, 1), (3, 1)]));
         let e = l.export();
         assert_eq!(e.size, (5, 4));
-        assert_eq!(e.arrows, vec![(2, 2, "lurr")]);
+        assert_eq!(e.arrows, vec![(2, 2, "lurr".to_string())]);
     }
 
     #[test]
@@ -512,7 +380,7 @@ mod tests {
         let mut l = level(5, 5, &medium);
         assert_eq!(l.check(), CheckResult::Solvable { rounds: 4 });
         assert_eq!(l.empty_cells(), 0);
-        assert_eq!(l.export().arrows, medium);
+        assert_eq!(l.export(), level(5, 5, &medium).export());
         // two arrows facing each other, and one that is free
         l = level(5, 5, &[(0, 0, "r"), (4, 0, "l"), (0, 4, "r")]);
         assert_eq!(l.check(), CheckResult::Stuck(vec![1, 2]));
@@ -523,87 +391,16 @@ mod tests {
         assert_eq!(level(5, 5, &[(0, 0, "rrrddllu")]).check(), CheckResult::Stuck(vec![1]));
     }
 
-    /// Reads a level back and exports it again.
-    fn decode(data: &[u8]) -> ExportLevel {
-        Level::from_blt_data(data).unwrap().export()
-    }
-
     #[test]
-    fn blt_data_of_a_known_level() {
-        let medium = [
-            (0, 2, "uu"), (1, 0, "dd"), (0, 4, "urrrdru"), (2, 2, "urr"),
-            (3, 2, "r"), (2, 4, "l"), (2, 0, "rr"),
-        ];
-        let data = level(5, 5, &medium).export().as_blt_data();
-        assert_eq!(data, [0x41, 0x52, 0x05, 0x05, 0x07, 0x00, 0x62, 0xA4, 0x10, 0xA2, 0x56, 0x04, 0x41, 0xF9, 0xE0]);
-    }
-
-    #[test]
-    fn blt_data_can_be_read_back() {
-        let mut random = 12345u32;
-        let mut below = |n: u32| {
-            random = random.wrapping_mul(1664525).wrapping_add(1013904223);
-            (random >> 8) % n
+    fn import_checks_the_size_and_the_arrows() {
+        let import = |size, x, y, d: &str| {
+            Level::import(&ExportLevel { size, arrows: vec![(x, y, d.to_string())], solve_moves: 0 })
         };
-        for i in 0..500 {
-            // random drawings, from almost empty to almost full
-            let (width, height) = (2 + below(20), 2 + below(20));
-            let mut l = Level::new(width, height);
-            for _ in 0..below(80) {
-                let start = (below(width), below(height));
-                if l.arrow_at(start).is_some() {
-                    continue;
-                }
-                let mut path = vec![start];
-                for _ in 0..1 + below(6) {
-                    l.extend_path(&mut path, (below(width), below(height)));
-                }
-                l.add(path);
-            }
-            let mut expected = l.export();
-            // the arrows come back sorted by their first cell
-            expected.arrows.sort_by_key(|&(x, y, _)| (y, x));
-            assert_eq!(decode(&expected.as_blt_data()), expected, "level {i}");
-        }
-        // the largest level, and an arrow with more than 255 directions
-        let mut l = Level::new(99, 99);
-        let mut path = vec![(0, 0)];
-        for y in 0..99 {
-            let (from, to) = if y % 2 == 0 { (0, 98) } else { (98, 0) };
-            l.extend_path(&mut path, (from, y));
-            l.extend_path(&mut path, (to, y));
-        }
-        assert_eq!(path.len(), 99 * 99);
-        l.add(path);
-        assert_eq!(decode(&l.export().as_blt_data()), l.export());
-    }
-
-    #[test]
-    fn invalid_blt_data_is_rejected() {
-        let error = |data: &[u8]| Level::from_blt_data(data).unwrap_err();
-        let good = level(5, 5, &[(0, 0, "rrd"), (4, 4, "ul")]).export().as_blt_data();
-        assert!(Level::from_blt_data(&good).is_ok());
-        for length in 0..good.len() {
-            assert!(Level::from_blt_data(&good[..length]).is_err(), "cut to {length} bytes");
-        }
-        assert!(error(&[good.as_slice(), &[0]].concat()).contains("extra data"));
-        assert!(error(b"XR\x05\x05\0\0\0\0\0\0").contains("'AR'"));
-        assert!(error(b"AR\x05\x00\0\0").contains("5 x 0"));
-        assert!(error(b"AR\x64\x05\0\0").contains("100 x 5"));
-        // start, up
-        assert!(error(&[b'A', b'R', 5, 5, 0, 0, 0b1000_0000]).contains("leaves the level"));
-        // start, right, then turn right three times: back to the first cell
-        assert!(error(&[b'A', b'R', 5, 5, 0, 0, 0b1010_1010, 0b1000_0000]).contains("crosses"));
-        // whatever the data is, there is an answer and not a panic
-        let mut random = 99u32;
-        for _ in 0..20_000 {
-            let mut data = b"AR\x05\x05\0\0".to_vec();
-            for _ in 0..12 {
-                random = random.wrapping_mul(1664525).wrapping_add(1013904223);
-                data.push((random >> 16) as u8);
-            }
-            let _ = Level::from_blt_data(&data);
-        }
+        assert!(import((99, 2), 0, 0, "r").is_ok());
+        assert!(import((100, 5), 0, 0, "r").unwrap_err().contains("100 x 5"));
+        assert!(import((5, 1), 0, 0, "r").unwrap_err().contains("5 x 1"));
+        assert!(import((5, 5), 0, 0, "ru").is_err());
+        assert!(import((5, 5), 0, 0, "rx").is_err());
     }
 
     #[test]
@@ -617,7 +414,7 @@ mod tests {
     fn reverse_swaps_head_and_tail() {
         let mut l = level(5, 5, &[(2, 2, "lurr")]);
         l.reverse(1);
-        assert_eq!(l.export().arrows, vec![(3, 1, "lldr")]);
+        assert_eq!(l.export().arrows, vec![(3, 1, "lldr".to_string())]);
     }
 
     #[test]
@@ -625,6 +422,6 @@ mod tests {
         let mut l = level(5, 5, &[(0, 0, "r"), (3, 3, "r")]);
         assert_eq!(l.outside(4, 5), [2]);
         l.resize(4, 5);
-        assert_eq!(l.export(), ExportLevel { size: (4, 5), arrows: vec![(0, 0, "r")], solve_moves: 1 });
+        assert_eq!(l.export(), level(4, 5, &[(0, 0, "r")]).export());
     }
 }

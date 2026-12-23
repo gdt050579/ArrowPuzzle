@@ -1,8 +1,8 @@
 //! Reads a level from a base64 text (the one shown by the Convert window).
 
-use crate::base64;
 use crate::level::Level;
 use appcui::prelude::*;
+use level_data::ExportLevel;
 
 #[ModalWindow(events = ButtonEvents + TextFieldEvents, response = Level)]
 pub struct ImportWindow {
@@ -34,7 +34,7 @@ impl ImportWindow {
             dialogs::alert("Import", "Paste a base64 text first.");
             return self.focus_text();
         }
-        match base64::decode(&text).and_then(|data| Level::from_blt_data(&data)) {
+        match ExportLevel::from_base64(&text).and_then(|data| Level::import(&data)) {
             Ok(level) => self.exit_with(level),
             Err(error) => {
                 dialogs::error("Import", &format!("This text is not a valid level.\n{error}"));
