@@ -1,5 +1,6 @@
 use crate::level_board::{arrow_color, levelboard, LevelBoard, SELECTED};
 use crate::convert_window::ConvertWindow;
+use crate::import_window::ImportWindow;
 use crate::level::{Arrow, CheckResult, Level};
 use appcui::prelude::*;
 use appcui::ui::appbar::{MenuButton, Side};
@@ -90,7 +91,7 @@ impl listview::ListItem for ArrowRow {
     events = ButtonEvents + CommandBarEvents + MenuEvents + AppBarEvents + WindowEvents
         + ListViewEvents<ArrowRow> + NumericSelectorEvents<u32>,
     custom_events = LevelBoardEvents,
-    commands = [New, Save, Check, Convert, Reverse, Delete, Exit]
+    commands = [New, Save, Check, Convert, Import, Reverse, Delete, Exit]
 )]
 pub struct MainWin {
     menu: Handle<MenuButton>,
@@ -127,6 +128,7 @@ impl MainWin {
                     {-},
                     {'&Check (can it be solved?)',F5,cmd:Check},
                     {'Con&vert ...',F7,cmd:Convert},
+                    {'&Import ...',F9,cmd:Import},
                     {-},
                     {E&xit,cmd:Exit}
                 ]"
@@ -312,6 +314,23 @@ impl MainWin {
         ConvertWindow::new(&self.level().export()).show();
     }
 
+    fn import(&mut self) {
+        let Some(level) = ImportWindow::new().show() else {
+            return;
+        };
+        if !self.confirm_losing_changes("Import") {
+            return;
+        }
+        let (width, height) = level.size();
+        self.edit(|current| *current = level);
+        for (h, value) in [(self.width, width), (self.height, height)] {
+            if let Some(selector) = self.control_mut(h) {
+                selector.set_value(value);
+            }
+        }
+        self.modified = false;
+    }
+
     fn exit(&mut self) {
         if self.confirm_losing_changes("Exit") {
             App::close();
@@ -324,6 +343,7 @@ impl MainWin {
             mainwin::Commands::Save => self.save(),
             mainwin::Commands::Check => self.check(),
             mainwin::Commands::Convert => self.convert(),
+            mainwin::Commands::Import => self.import(),
             mainwin::Commands::Reverse => self.reverse_arrow(),
             mainwin::Commands::Delete => self.delete_arrows(),
             mainwin::Commands::Exit => self.exit(),
@@ -404,6 +424,7 @@ impl CommandBarEvents for MainWin {
         commandbar.set(key!("F6"), "Reverse", mainwin::Commands::Reverse);
         commandbar.set(key!("F7"), "Convert", mainwin::Commands::Convert);
         commandbar.set(key!("F8"), "Delete", mainwin::Commands::Delete);
+        commandbar.set(key!("F9"), "Import", mainwin::Commands::Import);
         commandbar.set(key!("F10"), "Exit", mainwin::Commands::Exit);
     }
 
@@ -426,10 +447,14 @@ impl WindowEvents for MainWin {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::Mutex;
 
     /// Runs the real UI on a simulated 80x24 terminal.
     /// `cargo test -- --nocapture` shows the painted screens.
     fn run(script: &str) {
+        // AppCUI allows one running application per process, and tests run in parallel
+        static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
+        let _guard = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
         App::main_window(MainWin::new)
             .size(Size::new(80, 24))
             .app_bar()
@@ -496,6 +521,42 @@ mod tests {
             Keyboard.Press(Alt+L)
             Screen.Paint('closed')
             Screen.Paint('closed 2')
+        ");
+    }
+
+    #[test]
+    fn ui_import() {
+        run("
+            // cancelled: nothing changes
+            Mouse.Drag(4,4,6,4)
+            Keyboard.Press(F9)
+            Screen.Paint('import')
+            Keyboard.Press(Alt+C)
+            // not a level: the window stays open
+            Keyboard.Press(F9)
+            Clipboard.SetText('Zm9vYmFy')
+            Keyboard.Press(Ctrl+V)
+            Keyboard.Press(Alt+I)
+            Screen.Paint('invalid')
+            Keyboard.Press(Enter)
+            // pasting again replaces the text; this is the MEDIUM 5x5 level of arrow_levels
+            Clipboard.SetText('QVIFBQcAYqQQolYEQfng')
+            Keyboard.Press(Ctrl+V)
+            Screen.Paint('pasted')
+            Keyboard.Press(Enter)
+            Screen.Paint('replace ?')
+            Keyboard.Press(Alt+Y)
+            Mouse.Move(0,0)
+            Screen.Paint('imported')
+            // it can be edited, and converting it gives the same text
+            Mouse.Click(4,4,left)
+            Keyboard.Press(F6)
+            Keyboard.Press(F6)
+            Clipboard.SetText('something else')
+            Keyboard.Press(F7)
+            Keyboard.Press(Enter)
+            Clipboard.Assert('QVIFBQcAYqQQolYEQfng')
+            Screen.Paint('converted back')
         ");
     }
 

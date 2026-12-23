@@ -5,6 +5,10 @@ use std::collections::HashMap;
 /// A cell, 0-based from the top-left corner (y grows downwards).
 pub type Pos = (u32, u32);
 
+/// Limits for the width and the height of a level.
+pub const MIN_SIZE: u32 = 2;
+pub const MAX_SIZE: u32 = 99;
+
 /// Same format as in the `arrow_levels` project.
 #[derive(Debug, PartialEq)]
 pub struct ExportLevel {
@@ -334,6 +338,62 @@ impl Level {
         }
     }
 
+    /// Reads the format written by `ExportLevel::as_blt_data` (described there).
+    ///
+    /// `solve_moves` is not kept: it is computed again by `export`, for the edited level.
+    pub fn from_blt_data(data: &[u8]) -> Result<Level, String> {
+        let (header, body) = data.split_at_checked(6).ok_or("The data is too short.")?;
+        if &header[..2] != b"AR" {
+            return Err("The data does not start with the 'AR' mark.".to_string());
+        }
+        let size @ (width, height) = (header[2] as u32, header[3] as u32);
+        let allowed = MIN_SIZE..=MAX_SIZE;
+        if !allowed.contains(&width) || !allowed.contains(&height) {
+            return Err(format!("The size is {width} x {height}; the editor needs {MIN_SIZE} to {MAX_SIZE}."));
+        }
+
+        let mut position = 0;
+        let mut read = |count: usize| {
+            let mut value = 0;
+            for _ in 0..count {
+                let byte = *body.get(position / 8).ok_or("The data ends too early.")?;
+                value = value << 1 | (byte >> (7 - position % 8) & 1) as usize;
+                position += 1;
+            }
+            Ok::<usize, String>(value)
+        };
+        let mut level = Level::new(width, height);
+        let mut covered = vec![false; (width * height) as usize];
+        let index = |(x, y): Pos| (y * width + x) as usize;
+        for start in (0..height).flat_map(|y| (0..width).map(move |x| (x, y))) {
+            if covered[index(start)] || read(1)? == 0 {
+                continue;
+            }
+            covered[index(start)] = true;
+            let mut cells = vec![start];
+            let mut pos = start;
+            let mut direction = read(2)?;
+            loop {
+                pos = [Dir::Up, Dir::Right, Dir::Down, Dir::Left][direction]
+                    .step(pos, size)
+                    .ok_or_else(|| format!("The arrow from {},{} leaves the level.", start.0, start.1))?;
+                if std::mem::replace(&mut covered[index(pos)], true) {
+                    return Err(format!("The arrow from {},{} crosses an arrow.", start.0, start.1));
+                }
+                cells.push(pos);
+                match read(2)? {
+                    2 => break,
+                    turn => direction = (direction + turn) % 4,
+                }
+            }
+            level.add(cells);
+        }
+        if body.len() != position.div_ceil(8) {
+            return Err("There is extra data after the level.".to_string());
+        }
+        Ok(level)
+    }
+
     /// The directions are leaked because `ExportLevel` uses `&'static str`.
     pub fn export(&self) -> ExportLevel {
         ExportLevel {
@@ -463,40 +523,9 @@ mod tests {
         assert_eq!(level(5, 5, &[(0, 0, "rrrddllu")]).check(), CheckResult::Stuck(vec![1]));
     }
 
-    /// Reads the binary format back, following only its description.
+    /// Reads a level back and exports it again.
     fn decode(data: &[u8]) -> ExportLevel {
-        assert_eq!(&data[..2], b"AR");
-        let size = (data[2] as u32, data[3] as u32);
-        let bits: Vec<u8> = data[6..].iter().flat_map(|b| (0..8).rev().map(move |i| b >> i & 1)).collect();
-        let mut at = 0;
-        let mut read = |count: usize| {
-            at += count;
-            bits[at - count..at].iter().fold(0, |acc, bit| acc * 2 + bit)
-        };
-        let mut covered = std::collections::HashSet::new();
-        let mut arrows = Vec::new();
-        for y in 0..size.1 {
-            for x in 0..size.0 {
-                if covered.contains(&(x, y)) || read(1) == 0 {
-                    continue;
-                }
-                let (mut pos, mut text) = ((x, y), String::new());
-                let mut direction = read(2);
-                loop {
-                    let dir = [Dir::Up, Dir::Right, Dir::Down, Dir::Left][direction as usize];
-                    pos = dir.step(pos, size).unwrap();
-                    covered.insert(pos);
-                    text.push(dir.letter());
-                    match read(2) {
-                        2 => break,
-                        turn => direction = (direction + turn) % 4,
-                    }
-                }
-                arrows.push((x, y, &*text.leak()));
-            }
-        }
-        assert_eq!(data.len(), 6 + at.div_ceil(8), "extra bytes");
-        ExportLevel { size, arrows, solve_moves: u16::from_le_bytes([data[4], data[5]]) }
+        Level::from_blt_data(data).unwrap().export()
     }
 
     #[test]
@@ -518,7 +547,7 @@ mod tests {
         };
         for i in 0..500 {
             // random drawings, from almost empty to almost full
-            let (width, height) = (1 + below(20), 1 + below(20));
+            let (width, height) = (2 + below(20), 2 + below(20));
             let mut l = Level::new(width, height);
             for _ in 0..below(80) {
                 let start = (below(width), below(height));
@@ -547,6 +576,34 @@ mod tests {
         assert_eq!(path.len(), 99 * 99);
         l.add(path);
         assert_eq!(decode(&l.export().as_blt_data()), l.export());
+    }
+
+    #[test]
+    fn invalid_blt_data_is_rejected() {
+        let error = |data: &[u8]| Level::from_blt_data(data).unwrap_err();
+        let good = level(5, 5, &[(0, 0, "rrd"), (4, 4, "ul")]).export().as_blt_data();
+        assert!(Level::from_blt_data(&good).is_ok());
+        for length in 0..good.len() {
+            assert!(Level::from_blt_data(&good[..length]).is_err(), "cut to {length} bytes");
+        }
+        assert!(error(&[good.as_slice(), &[0]].concat()).contains("extra data"));
+        assert!(error(b"XR\x05\x05\0\0\0\0\0\0").contains("'AR'"));
+        assert!(error(b"AR\x05\x00\0\0").contains("5 x 0"));
+        assert!(error(b"AR\x64\x05\0\0").contains("100 x 5"));
+        // start, up
+        assert!(error(&[b'A', b'R', 5, 5, 0, 0, 0b1000_0000]).contains("leaves the level"));
+        // start, right, then turn right three times: back to the first cell
+        assert!(error(&[b'A', b'R', 5, 5, 0, 0, 0b1010_1010, 0b1000_0000]).contains("crosses"));
+        // whatever the data is, there is an answer and not a panic
+        let mut random = 99u32;
+        for _ in 0..20_000 {
+            let mut data = b"AR\x05\x05\0\0".to_vec();
+            for _ in 0..12 {
+                random = random.wrapping_mul(1664525).wrapping_add(1013904223);
+                data.push((random >> 16) as u8);
+            }
+            let _ = Level::from_blt_data(&data);
+        }
     }
 
     #[test]
