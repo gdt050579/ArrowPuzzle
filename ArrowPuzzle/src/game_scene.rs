@@ -25,7 +25,9 @@ impl Scene<GameData, Screens> for GameScene {
         let level = ExportLevel::from_base64(level_base_64).unwrap();
         self.level_size = Size::new(level.size.0, level.size.1);
         self.arrows.clear();
-        // todo -> generate all arrows and add them to self.arrows vector
+        for (x, y, directions) in &level.arrows {
+            self.arrows.push(Arrow::from_directions(Point::new(*x as i32, *y as i32), directions));
+        }
     }
 
     fn on_exit(&mut self, _ctx: &mut Context<GameData, Screens>) {}

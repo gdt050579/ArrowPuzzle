@@ -14,6 +14,18 @@ impl Arrow {
             start: 0,
         }
     }
+    /// Creates an arrow from the format used by `ExportLevel`: the position of the tail and one
+    /// letter (`l`, `r`, `u` or `d`) for each step from the tail to the head.
+    pub fn from_directions(point: Point, directions: &str) -> Self {
+        let mut arrow = Self::new(point);
+        // A part is a cell and the direction in which the arrow leaves it. There is one more cell
+        // than steps: the head, which points in the direction of the last step.
+        let last = directions.chars().last();
+        for dir in directions.chars().chain(last).filter_map(Direction::from_letter) {
+            arrow.add_part(dir);
+        }
+        arrow
+    }
     #[inline(always)]
     pub fn head(&self) -> Option<&ArrowPart> {
         self.parts.last()
@@ -88,6 +100,15 @@ pub enum Direction {
 }
 
 impl Direction {
+    pub fn from_letter(letter: char) -> Option<Self> {
+        match letter {
+            'u' => Some(Direction::Up),
+            'd' => Some(Direction::Down),
+            'l' => Some(Direction::Left),
+            'r' => Some(Direction::Right),
+            _ => None,
+        }
+    }
 
     pub fn opposite(self) -> Self {
         match self {
